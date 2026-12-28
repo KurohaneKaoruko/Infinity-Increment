@@ -69,15 +69,10 @@ function mulTerm(a: Ord, t: Term): Ord {
   }
   const exp: Ord = t.head.exp;
   if (exp.length === 0) {
-    const c = t.coef;
-    if (a.length === 1 && a[0]!.head.kind === "omega" && a[0]!.head.exp.length === 0) {
-      return [{ head: { kind: "omega", exp: ZERO }, coef: mulCoef(a[0]!.coef, c) }];
-    }
-    return a.map((term) =>
-      term.head.kind === "omega" && term.head.exp.length === 0
-        ? term
-        : { head: term.head, coef: mulCoef(term.coef, c) },
-    );
+    // In a + a the second leading term absorbs the entire first tail.
+    // Only the leading coefficient is repeated, even for infinite tails.
+    const first = a[0]!;
+    return [{ head: first.head, coef: mulCoef(first.coef, t.coef) }, ...a.slice(1)];
   }
   return [termOmega(add(lead(a), exp), t.coef)];
 }
@@ -110,11 +105,10 @@ function powNatural(a: Ord, c: number): Ord {
 /** Predecessor-side rule for finite bases: n^(omega^e) collapses to
  *  omega^(omega^(...)) as the epsilon tower demands. */
 function finiteBaseExp(e: Ord): Ord {
-  const last = e[e.length - 1]!;
-  if (last.head.kind === "omega" && last.head.exp.length === 0) {
-    const rest = e.slice(0, -1);
-    if (last.coef === 1) return omegaHeadArg(rest);
-    return omegaHeadArg([...rest, { head: { kind: "omega", exp: ZERO }, coef: last.coef - 1 }]);
+  // n^(ω^e) = (n^ω)^(ω^d) for 1+d = e. For infinite e, 1+e = e.
+  const first = e[0]!;
+  if (first.head.kind === "omega" && first.head.exp.length === 0) {
+    return first.coef === 1 ? ONE : omegaHeadArg([{ head: first.head, coef: first.coef - 1 }]);
   }
   return omegaHeadArg(e);
 }

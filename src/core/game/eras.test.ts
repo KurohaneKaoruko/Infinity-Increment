@@ -11,6 +11,7 @@ import {
   type GenDef,
 } from "./eras";
 import { ZERO, compare, type Ord } from "../ordinal/ordinal";
+import { formatOrd } from "../ordinal/format";
 import {
   CLIMB_RUNGS,
   CLIMB_LENGTH,
@@ -39,6 +40,13 @@ function expectStrictLadder(era: EraDef): void {
 }
 
 describe("era table (task 2)", () => {
+  it("distinct ψ terms retain their nested Ω exponents on screen", () => {
+    const terms = ERA_PSI.gens.map((g) => formatOrd(rungOf(g)));
+    expect(new Set(terms).size).toBe(terms.length);
+    expect(terms[16]).toBe("ψ(Ω^(Ω^ω))");
+    expect(terms[26]).toBe("ψ(Ω^(Ω^Ω))");
+  });
+
   it("every static era's rungs strictly increase and end at a wall", () => {
     expectStrictLadder(ERA_PSI);
     expectStrictLadder(ERA_ALEPH);
@@ -52,6 +60,15 @@ describe("era table (task 2)", () => {
       // startAlpha is the tier's first cardinal
       expect(compare(era.startAlpha, rungOf(era.gens[0]!))).toBeLessThan(0);
     }
+  });
+
+  it("distinguishes the labels of successive procedural tiers", () => {
+    const ninth = eraAt(11);
+    expect(formatOrd(ninth.startAlpha)).toBe("κ[9]₀");
+    expect(formatOrd(rungOf(ninth.gens[0]!))).toBe("κ[9]₁");
+    expect(eraAt(12).short).toBe("κ[10]");
+    const names = Array.from({ length: 120 }, (_, i) => formatOrd(eraAt(3 + i).startAlpha));
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("eraAt walks the chain: 0 is the climb, 1..2 static, then cardinal tiers", () => {

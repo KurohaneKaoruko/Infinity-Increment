@@ -5,6 +5,8 @@
 import { fromJSON, type JSONOrd } from "../ordinal/serialize";
 import { bn, type BigNum } from "../bignum";
 import { OrdinalError } from "../ordinal/ordinal";
+import type { Practice } from "../game/practice";
+import { RELAY_CAP, RELAY_OPTIONS, type Relay } from "../game/relay";
 
 export const SAVE_VERSION = 3 as const;
 
@@ -63,8 +65,14 @@ export interface SaveDataV3 {
   rungProgress: number;
   /** machines deployed on the current rung (retuned across mutations) */
   drivers: number;
-  /** Optional extension: old v3 saves start with one pulse charge. */
+  /** Additive v3 fields. Older saves default to the current chapter and manual play. */
+  practice?: Practice;
+  relay?: Relay;
   pulseTicks?: number;
+  autoDeploy?: boolean;
+  autoInvest?: boolean;
+  pendingAxiom?: boolean;
+  sequenceCarry?: number;
 }
 
 /** The current save format. */
@@ -92,7 +100,9 @@ function validateCommon(o: Record<string, unknown>): {
   } catch {
     throw new OrdinalError("save: money unparseable");
   }
-  if (Number.isNaN(parsed.m) || Number.isNaN(parsed.e)) throw new OrdinalError("save: money not finite");
+  if (!Number.isFinite(parsed.m) || !Number.isFinite(parsed.e) || parsed.lt(0)) {
+    throw new OrdinalError("save: invalid money");
+  }
   fromJSON(o.alpha); // validate structure
   return {
     money,
@@ -104,11 +114,48 @@ function validateCommon(o: Record<string, unknown>): {
   };
 }
 
+function validatePractice(raw: unknown): Practice {
+  const data = expectObject(raw);
+  const book: Practice = {
+    selected: expectNonNegativeInt(data.selected),
+    solved: expectNumberArray(data.solved),
+    moves: expectNumberArray(data.moves),
+  };
+  // Review history is optional. A damaged route must not cost the player a save.
+  if (data.lastSolutions && typeof data.lastSolutions === "object" && !Array.isArray(data.lastSolutions)) {
+    const paths = expectObject(data.lastSolutions);
+    for (const i of book.solved) {
+      const route = paths[i];
+      if (Array.isArray(route) && route.every(v => Number.isSafeInteger(v) && v >= 0)) {
+        (book.lastSolutions ??= {})[i] = [...route];
+      }
+    }
+  }
+  return book;
+}
+
+function validateRelay(raw: unknown): Relay {
+  const data = expectObject(raw);
+  const round = expectNonNegativeInt(data.round);
+  const answer = data.answer === null ? null : expectNonNegativeInt(data.answer);
+  const streak = expectNonNegativeInt(data.streak);
+  const best = expectNonNegativeInt(data.best);
+  const charge = expectNonNegativeInt(data.charge);
+  if ((answer !== null && answer >= RELAY_OPTIONS) || charge > RELAY_CAP || streak > best ||
+      best > round + (answer === null ? 0 : 1) || round >= Number.MAX_SAFE_INTEGER) {
+    throw new OrdinalError("save: invalid relay");
+  }
+  return { round, answer, streak, best, charge };
+}
+
 export function validateV3(raw: unknown): SaveDataV3 {
   const o = expectObject(raw);
   if (o.version !== SAVE_VERSION) throw new OrdinalError("save: wrong version");
   const phase = o.phase;
   if (phase !== "climb" && phase !== "era") throw new OrdinalError("save: bad phase");
+  for (const flag of [o.autoDeploy, o.autoInvest, o.pendingAxiom]) {
+    if (flag !== undefined && typeof flag !== "boolean") throw new OrdinalError("save: bad flag");
+  }
   return {
     version: SAVE_VERSION,
     alpha: o.alpha as JSONOrd,
@@ -119,7 +166,13 @@ export function validateV3(raw: unknown): SaveDataV3 {
     rung: expectNonNegativeInt(o.rung),
     rungProgress: expectNonNegativeNumber(o.rungProgress),
     drivers: expectNonNegativeInt(o.drivers),
-    ...(o.pulseTicks === undefined ? {} : { pulseTicks: expectNonNegativeInt(o.pulseTicks) }),
+    ...(o.pulseTicks !== undefined && { pulseTicks: expectNonNegativeInt(o.pulseTicks) }),
+    ...(typeof o.autoInvest === "boolean" && { autoInvest: o.autoInvest }),
+    ...(o.relay !== undefined && { relay: validateRelay(o.relay) }),
+    ...(o.practice !== undefined && { practice: validatePractice(o.practice) }),
+    ...(typeof o.autoDeploy === "boolean" && { autoDeploy: o.autoDeploy }),
+    ...(typeof o.pendingAxiom === "boolean" && { pendingAxiom: o.pendingAxiom }),
+    ...(o.sequenceCarry !== undefined && { sequenceCarry: expectNonNegativeInt(o.sequenceCarry) }),
   };
 }
 
@@ -154,7 +207,7 @@ function expectString(v: unknown): string {
 }
 
 function expectNonNegativeInt(v: unknown): number {
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 0) {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) {
     throw new OrdinalError("save: expected non-negative integer");
   }
   return v;

@@ -82,6 +82,21 @@ describe("ordinal laws (fast-check)", () => {
     );
   });
 
+  it("finite right multiplication repeats only the leading coefficient", () => {
+    const a = add(add([termOmega(fromNumber(2))], OMEGA), ONE);
+    expect(mul(a, fromNumber(2))).toEqual(add(a, a));
+    fc.assert(fc.property(smallOrd, fc.integer({ min: 1, max: 5 }), (x, n) => {
+      let repeated = ZERO;
+      for (let i = 0; i < n; i++) repeated = add(repeated, x);
+      expect(mul(x, fromNumber(n))).toEqual(repeated);
+    }));
+  });
+
+  it("a finite base raised to ω^(ω+1) retains the infinite exponent in the quotient", () => {
+    const exp = [termOmega(add(OMEGA, ONE))];
+    expect(pow(fromNumber(2), exp)).toEqual({ ok: true, value: [termOmega(exp)] });
+  });
+
   it("left distributivity: a·(b+c) = a·b + a·c", () => {
     fc.assert(
       fc.property(tinyOrd, tinyOrd, tinyOrd, (a, b, c) => {

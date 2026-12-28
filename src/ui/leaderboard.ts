@@ -120,7 +120,7 @@ export function formatRank(r: string): string {
   if (!/^\d+$/.test(r)) return r;
   if (r.length <= 15) return r.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const e = r.length - 1;
-  const m = r.slice(0, 4).replace(/0+$/, "");
+  const m = (r[0]! + "." + r.slice(1, 4)).replace(/\.?0+$/, "");
   return `${m}e${e}`;
 }
 
@@ -155,9 +155,13 @@ function apiUrl(path: string): string {
 
 /** Does this deployment actually have a server? Static hosts 404 → false. */
 export async function probeServer(): Promise<boolean> {
+  if (!/^https?:$/.test(location.protocol) || navigator.onLine === false) return false;
   try {
     const res = await timedFetch(apiUrl("?limit=1"), { method: "GET" }, PROBE_TIMEOUT_MS);
-    return res.ok;
+    // Static hosts often fall back to index.html with HTTP 200.
+    if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) return false;
+    const data = await res.json() as Partial<LeaderboardBoard> | null;
+    return Array.isArray(data?.entries);
   } catch {
     return false;
   }

@@ -87,7 +87,7 @@ function leadHead(a: Ord): Term | null {
  *  roadmap can name where the climb hands over. */
 export const ERA_CLIMB: EraDef = {
   id: "climb",
-  name: "运算阶梯 · 1 → ω → Γ₀",
+  name: "运算阶梯 · 0 → ω → Γ₀",
   short: "阶梯",
   startAlpha: ZERO,
   wallName: "Γ₀",
@@ -180,7 +180,7 @@ export const ERA_PSI: EraDef = {
           ? "ψ 序列 · LVO 航点(大 Veblen 序数)"
           : note === "endpoint"
             ? `ψ 路线终点 · ψ(${formatOrd(label)})`
-          : `ψ 梯级 ${j} · ψ(${formatOrd(label)})`,
+          : `ψ 梯级 ${j + 1} · ψ(${formatOrd(label)})`,
     cost: PSI_BASE_COST * PSI_COST_GROWTH ** j,
     increment: (_alpha, count) => termPsi(label, count),
     thresholdReached: (a, threshold) => {
@@ -231,7 +231,7 @@ export const ERA_ALEPH: EraDef = {
   threshold: 2400,
   gens: ALEPH_INDICES.map((idx, j): GenDef => ({
     id: `al${j}`,
-    name: `阿列夫梯级 ${j} · ${formatOrd([termCard(0, idx)])}`,
+    name: `阿列夫梯级 ${j + 1} · ${formatOrd([termCard(0, idx)])}`,
     cost: ALEPH_BASE_COST * ALEPH_COST_GROWTH ** j,
     increment: (_alpha, count) => termCard(0, idx, count),
     thresholdReached: (a, threshold) => {
@@ -243,7 +243,7 @@ export const ERA_ALEPH: EraDef = {
     wall: j === ALEPH_INDICES.length - 1,
     waypoint:
       idx === OMEGA
-        ? "ℵ_ω —— 指标越过 ω"
+        ? "ℵ_ω · 指标抵达 ω"
         : idx === EPS0
           ? "ℵ_{ε₀} —— 可数序数成为基数指标"
           : idx === GAMMA0_ROUTE_CODE
@@ -259,23 +259,26 @@ const LARGE_BASE_COST = 1.5e62;
 const LARGE_COST_GROWTH = 1.3;
 const LARGE_CONVERGE = 3000;
 
-/** Human name of the selected large-cardinal route tier. */
+/** Human name of axiom tier t (authored table, then procedural). */
 export function axiomTierName(tier: number): string {
+  if (tier === 1) return "不可达基数";
+  if (tier === 2) return "Mahlo 基数";
+  if (tier === 3) return "弱紧致基数";
   const ax = CARD_AXIOMS[tier];
-  return ax ? ax.name : `第 ${tier} 级大基数主题`;
+  return ax ? ax.name.replace(/ cardinal$/, " 基数") : `第 ${tier} 级大基数主题`;
 }
 
-/** One authored game era per selected large-cardinal tier; the route is open-ended. */
+/** One era per large-cardinal axiom tier; the chain never ends. */
 export function largeCardinalEra(tier: number): EraDef {
   const ax = CARD_AXIOMS[tier];
   const first: Ord = [termCard(tier, ZERO)];
   return {
     id: `lc${tier}`,
-    name: `纪元 ${["IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"][tier - 1] ?? tier} · ${axiomTierName(tier)}`,
-    short: ax ? ax.tag : `κ${tier}`,
+    name: `纪元 ${["IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"][tier - 1] ?? tier + 3} · ${axiomTierName(tier)}`,
+    short: ax ? ax.tag : `κ[${tier}]`,
     startAlpha: first,
     wallName: axiomTierName(tier + 1),
-    wallDesc: `本游戏的第 ${tier} 层大基数路线已完成，下一检查点标为 ${axiomTierName(tier + 1)}。这是一条选定的数学主题路线，不表示存在唯一的“大基数大小序列”。`,
+    wallDesc: `本纪元以 ${axiomTierName(tier + 1)} 为下一个里程碑。大基数的顺序和编号是游戏设定。`,
     threshold: LARGE_CONVERGE,
     dynamic: true,
     gens: Array.from({ length: LARGE_LEVELS }, (_, j): GenDef => {
@@ -292,7 +295,6 @@ export function largeCardinalEra(tier: number): EraDef {
         },
         nextCheckpoint: () => [termCard(tier, nat(j + 2))],
         wall: j === LARGE_LEVELS - 1,
-        waypoint: j === 0 ? `${axiomTierName(tier)} 抵达` : undefined,
       };
     }),
   };

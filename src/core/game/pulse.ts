@@ -6,7 +6,7 @@ import {
   PULSE_PROGRESS_SECONDS,
   TICKS_PER_SECOND,
 } from "./config";
-import { checkpointEta, moneyRate, tick, type TickResult } from "./engine";
+import { advancePosition, checkpointEta, moneyRate, type TickResult } from "./engine";
 import type { GameState } from "./state";
 
 export type PulseMode = "progress" | "money";
@@ -39,8 +39,8 @@ export function usePulse(s: GameState, mode: PulseMode): TickResult {
   // Reuse real engine transitions. A pulse advances deployed machines only;
   // it grants neither passive money nor free recharge, and stops at a node.
   for (let i = 0; i < PULSE_PROGRESS_SECONDS * TICKS_PER_SECOND; i++) {
-    const result = tick(current);
-    current = { ...result.state, money: s.money, pulseTicks: remaining };
+    const result = advancePosition(current);
+    current = { ...result.state, pulseTicks: remaining };
     events.push(...result.events);
     if (result.events.length > 0) break;
   }

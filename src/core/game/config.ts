@@ -13,6 +13,9 @@ export const PULSE_CAP_TICKS = PULSE_COST_TICKS * PULSE_MAX_CHARGES;
 export const PULSE_PROGRESS_SECONDS = 12;
 export const PULSE_MONEY_SECONDS = 15;
 
+/** A passive floor funds the first ψ generator without shopping. */
+export const ERA_BASE_RATE = 2 ** 17;
+
 export interface MoneyGenTier {
   name: string;
   baseCost: number;
@@ -44,7 +47,7 @@ export const MONEY_GENS: MoneyGenTier[] = [
     baseRate: 1.2,
     what: "提供更高的基础货币产出。",
     affects: "货币产出 +1.2/s",
-    why: "单价比计数器高 8 倍,但产出高 8 倍 —— 数量堆上去之后更划算。",
+    why: "每台求和器还会增加计数器的基础产出。",
   },
   {
     name: "乘算器",
@@ -98,7 +101,7 @@ export const RUN_POLICIES: RunPolicy[] = [
   {
     id: "steady",
     name: "稳态计划",
-    desc: "游戏规则：货币产出 ×5、手点 ×5；阶段门槛 ×2。适合积累预算，推进较慢。",
+    desc: "产出和手动计算 ×5，系数阈值 ×2。",
     moneyMult: 5,
     thresholdMult: 2,
     convergeMult: 2,
@@ -107,7 +110,7 @@ export const RUN_POLICIES: RunPolicy[] = [
   {
     id: "sprint",
     name: "速推计划",
-    desc: "游戏规则：货币产出 ×2、手点 ×2；阶段门槛 ×0.5。适合快速过关，预算增长较慢。",
+    desc: "产出和手动计算 ×2，系数阈值减半。",
     moneyMult: 2,
     thresholdMult: 0.5,
     convergeMult: 0.5,

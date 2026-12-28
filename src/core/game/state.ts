@@ -6,7 +6,9 @@ import { bn, type BigNum } from "../bignum";
 import type { SaveDataV3 } from "../save/schema";
 import { MONEY_GENS, PULSE_CAP_TICKS, PULSE_COST_TICKS, runPolicy } from "./config";
 import { eraAt } from "./eras";
-import { CLIMB_LENGTH } from "./ops";
+import { CLIMB_LENGTH, driverLimit, ordinalRung, rungThreshold } from "./ops";
+import { copyPractice, initialPractice, restorePractice, type Practice } from "./practice";
+import { initialRelay, type Relay } from "./relay";
 
 /** "climb" = 运算阶梯(1 → ω → Γ₀);"era" = 走完阶梯之后的纪元链。 */
 export type Phase = "climb" | "era";
@@ -39,10 +41,18 @@ export interface GameState {
   drivers: number;
   /** Stored active-play charge, in 10 Hz ticks; shared by both pulse actions. */
   pulseTicks: number;
+  practice: Practice;
+  relay: Relay;
+  autoDeploy: boolean;
+  /** Optional surplus purchases are paused whenever auto-deploy is off. */
+  autoInvest: boolean;
+  pendingAxiom: boolean;
+  /** Remainder of fractional bonus era iterations, in hundredths. */
+  sequenceCarry: number;
 }
 
-export function initialState(now = 0, policy: string | null = null): GameState {
-  const selected = runPolicy(policy)?.id ?? null;
+export function initialState(now = 0, axiom: string | null = null): GameState {
+  const policy = runPolicy(axiom)?.id ?? null;
   return {
     alpha: ZERO,
     money: bn(0),
@@ -51,33 +61,52 @@ export function initialState(now = 0, policy: string | null = null): GameState {
     eraGens: eraAt(0).gens.map(() => 0),
     clickLevel: 1,
     transcends: 0,
-    policy: selected,
-    axiom: selected,
+    policy,
+    axiom: policy,
+    pulseTicks: PULSE_COST_TICKS,
     lastSeen: now,
     phase: "climb",
     rung: 1,
     rungProgress: 0,
     drivers: 0,
-    pulseTicks: PULSE_COST_TICKS,
+    practice: initialPractice({ phase: "climb", rung: 1, era: 0 }),
+    relay: initialRelay(),
+    autoDeploy: true,
+    autoInvest: false,
+    pendingAxiom: false,
+    sequenceCarry: 0,
   };
 }
 
-export function fromSave(d: SaveDataV3): GameState {
-  const era = Math.max(0, Math.floor(d.era));
-  const s = initialState(d.lastSeen, runPolicy(d.axiom)?.id ?? null);
+export function fromSave(d: SaveDataV3, legacyAuto?: boolean): GameState {
+  const era = d.phase === "era" ? Math.max(1, Math.floor(d.era)) : 0;
+  const s = initialState(d.lastSeen, d.axiom);
   s.alpha = fromJSON(d.alpha);
   s.money = bn(d.money);
   s.gens = pad(d.gens, MONEY_GENS.length);
   s.era = era;
   s.eraGens = pad(d.eraGens, eraAt(era).gens.length);
-  s.clickLevel = d.clickLevel;
+  s.clickLevel = Math.max(1, d.clickLevel);
   s.transcends = d.transcends;
   s.phase = d.phase;
-  s.rung = Math.min(Math.max(1, Math.floor(d.rung)), CLIMB_LENGTH);
-  s.rungProgress = Math.max(0, d.rungProgress);
-  s.drivers = Math.max(0, Math.floor(d.drivers));
+  // The previous remote build stored its switch separately and included
+  // pulseTicks in its saves. Saves predating that build default to manual.
+  const autopilot = legacyAuto ?? (d.pulseTicks !== undefined);
+  s.autoDeploy = d.autoDeploy ?? autopilot;
+  s.autoInvest = d.autoInvest ?? (d.autoDeploy === undefined && autopilot);
   s.pulseTicks = Math.min(PULSE_CAP_TICKS, Math.max(0, Math.floor(d.pulseTicks ?? PULSE_COST_TICKS)));
-  if (s.phase === "era") s.rung = CLIMB_LENGTH;
+  s.rung = Math.min(Math.max(1, Math.floor(d.rung)), CLIMB_LENGTH);
+  if (s.phase === "era") {
+    s.rung = CLIMB_LENGTH;
+    s.pendingAxiom = !s.autoDeploy && !!d.pendingAxiom;
+    s.sequenceCarry = (d.sequenceCarry ?? 0) % 100;
+  } else {
+    s.rungProgress = Math.min(rungThreshold(s.rung), Math.max(0, d.rungProgress));
+    s.drivers = Math.min(driverLimit(s.rung), Math.max(0, Math.floor(d.drivers)));
+    s.alpha = ordinalRung(s.rung, s.rungProgress);
+  }
+  s.practice = restorePractice(s, d.practice);
+  if (d.relay) s.relay = { ...d.relay };
   return s;
 }
 
@@ -88,7 +117,6 @@ function pad(arr: number[], len: number): number[] {
 }
 
 export function toSave(s: GameState, now: number): SaveDataV3 {
-  const policy = runPolicy(s.policy) ?? runPolicy(s.axiom);
   return {
     version: 3,
     alpha: toJSON(s.alpha),
@@ -98,12 +126,18 @@ export function toSave(s: GameState, now: number): SaveDataV3 {
     eraGens: [...s.eraGens],
     clickLevel: s.clickLevel,
     transcends: s.transcends,
-    axiom: policy?.id ?? null,
+    axiom: (runPolicy(s.policy) ?? runPolicy(s.axiom))?.id ?? null,
+    pulseTicks: s.pulseTicks,
     lastSeen: now,
     phase: s.phase,
     rung: s.rung,
     rungProgress: s.rungProgress,
     drivers: s.drivers,
-    pulseTicks: s.pulseTicks,
+    practice: copyPractice(s.practice),
+    relay: { ...s.relay },
+    autoDeploy: s.autoDeploy,
+    autoInvest: s.autoInvest,
+    pendingAxiom: s.pendingAxiom,
+    sequenceCarry: s.sequenceCarry,
   };
 }

@@ -89,9 +89,10 @@ describe("multiplication (2.4)", () => {
     expect(formatOrd(mul(a, n(2)))).toBe("ω·2 + 5");
   });
 
-  it("golden: (ω^2·3 + ω·4 + 5)·3 = ω^2·9 + ω·12 + 5", () => {
+  it("golden: (ω^2·3 + ω·4 + 5)·3 = ω^2·9 + ω·4 + 5", () => {
     const a = add(add(mul(mul(w, w), n(3)), mul(w, n(4))), n(5));
-    expect(formatOrd(mul(a, n(3)))).toBe("ω^2·9 + ω·12 + 5");
+    expect(mul(a, n(3))).toEqual(add(add(a, a), a));
+    expect(formatOrd(mul(a, n(3)))).toBe("ω^2·9 + ω·4 + 5");
   });
 
   it("golden: (ω+5)·ω = ω^2", () => {

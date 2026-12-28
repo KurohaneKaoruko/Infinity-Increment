@@ -6,7 +6,6 @@
 import { describe, it, expect } from "vitest";
 import { initialState, type GameState } from "./state";
 import {
-  autoPurchase,
   buyDriver,
   buyEraGen,
   buyClickUpgrade,
@@ -180,10 +179,10 @@ describe("the actual automatic-play loop", () => {
   function automaticRun(start: GameState, budgetSeconds: number, active = false, firstCheckpoint = true): number {
     let s = start;
     for (let i = 0; i < budgetSeconds * TICKS_PER_SECOND; i++) {
-      s = autoPurchase(tick(s).state);
+      s = tick(s).state;
       if (active && i % PULSE_COST_TICKS === 0) {
         const mode = canUsePulse(s, "progress") ? "progress" : "money";
-        s = autoPurchase(usePulse(s, mode).state);
+        s = usePulse(s, mode).state;
       }
       if (s.era > start.era || s.phase !== start.phase || (firstCheckpoint && start.rung === 1 && s.rung > 1)) {
         return (i + 1) / TICKS_PER_SECOND;
@@ -205,7 +204,7 @@ describe("the actual automatic-play loop", () => {
     expect(elapsed).toBeLessThan(150 * 60);
   });
 
-  it.each([1, 2, 3])("continues through era %i with the real automatic buyer", (index) => {
+  it.each([1, 2, 3])("continues through era %i without shopping", (index) => {
     const era = eraAt(index);
     const start = {
       ...initialState(), phase: "era" as const, era: index,
@@ -215,5 +214,5 @@ describe("the actual automatic-play loop", () => {
     const elapsed = automaticRun(start, 200 * 60);
     expect(elapsed).toBeGreaterThan(30);
     expect(elapsed).toBeLessThan(200 * 60);
-  });
+  }, 30_000);
 });

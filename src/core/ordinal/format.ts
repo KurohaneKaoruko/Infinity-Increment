@@ -42,7 +42,9 @@ function formatTerm(t: Term): string {
     case "card": {
       const ax = CARD_AXIOMS[head.axiom];
       if (head.axiom === 0) return `ℵ${formatIdx(head.idx)}` + suffix;
-      return `${ax ? ax.tag : "K"}${formatIdx(head.idx)}` + suffix;
+      // Unnamed tiers must remain distinguishable as the endless chain grows.
+      const symbol = ax?.tag ?? `κ[${head.axiom}]`;
+      return symbol + formatIdx(head.idx) + suffix;
     }
   }
 }
@@ -60,7 +62,7 @@ function formatVeblen(a: Ord, b: Ord): string {
     const greek = ["", "ε", "ζ", "η"][na]!;
     return `${greek}${formatIdx(b)}`;
   }
-  if (na !== null) return `φ${subscript(na)}(${formatIdx(b)})`;
+  if (na !== null) return `φ${subscript(na)}(${formatOrd(b)})`;
   return `φ(${formatOrd(a)}, ${formatOrd(b)})`;
 }
 
@@ -75,9 +77,7 @@ function formatExp(e: Ord): string {
     e.length === 1 &&
     e[0]!.coef === 1 &&
     e[0]!.head.kind === "omega" &&
-    e[0]!.head.exp.length === 1 &&
-    e[0]!.head.exp[0]!.head.kind === "omega" &&
-    e[0]!.head.exp[0]!.head.exp.length === 0
+    naturalValue(e[0]!.head.exp) === 1
   ) {
     return "ω^ω";
   }
@@ -88,6 +88,11 @@ function formatOmegaExp(e: Ord): string {
   const n = naturalValue(e);
   if (n === 1) return "Ω";
   if (n !== null) return `Ω^${n}`;
-  if (e.length === 1 && e[0]!.head.kind === "bigomega" && e[0]!.coef === 1) return "Ω^Ω";
+  const term = e[0];
+  if (e.length === 1 && term?.coef === 1) {
+    const h = term.head;
+    if (h.kind === "bigomega" && naturalValue(h.exp) === 1) return "Ω^Ω";
+    if (h.kind === "omega" && naturalValue(h.exp) === 1) return "Ω^ω";
+  }
   return `Ω^(${formatOrd(e)})`;
 }

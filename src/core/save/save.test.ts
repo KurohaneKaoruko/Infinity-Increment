@@ -136,6 +136,12 @@ describe("save manager (3.3)", () => {
     mgr.save(makeSave({ money: "222" }));
     storage.save("infinity.save", "{corrupted!!!");
     expect(mgr.load()?.money).toBe("111");
+    expect(mgr.loadedBackup).toBe(true);
+    mgr.save(makeSave({ money: "333" }));
+    expect(mgr.load()?.money).toBe("333");
+    expect(mgr.loadedBackup).toBe(false);
+    storage.remove("infinity.save");
+    expect(mgr.load()?.money).toBe("111");
   });
 
   it("returns null when every slot is unreadable, without throwing", () => {
@@ -151,6 +157,21 @@ describe("save codes (3.4)", () => {
     const s = fromSave(makeSave({ axiom: "V=L" }));
     expect(s.policy).toBe("steady");
     expect(s.axiom).toBe("steady");
+  });
+
+  it("restores old automation preferences and gives explicit save flags priority", () => {
+    const old = makeSave();
+    const previous = makeSave({ pulseTicks: 400 });
+    const switches = (data: SaveDataV3, pref?: boolean) => {
+      const { autoDeploy, autoInvest } = fromSave(migrate(data), pref);
+      return [autoDeploy, autoInvest];
+    };
+    expect(switches(old)).toEqual([false, false]);
+    expect(switches(previous)).toEqual([true, true]);
+    expect(switches(previous, false)).toEqual([false, false]);
+    expect(switches(previous, true)).toEqual([true, true]);
+    expect(switches({ ...previous, autoDeploy: true, autoInvest: false }, false)).toEqual([true, false]);
+    expect(switches({ ...previous, autoDeploy: false, autoInvest: true }, true)).toEqual([false, true]);
   });
 
   it("round-trips a save", () => {

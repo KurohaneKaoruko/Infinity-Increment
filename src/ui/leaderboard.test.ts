@@ -124,7 +124,8 @@ describe("display formatting", () => {
     expect(formatRank("0")).toBe("0");
     expect(formatRank("1234567")).toBe("1,234,567");
     expect(formatRank("1" + "0".repeat(45))).toBe("1e45");
-    expect(formatRank("1234" + "0".repeat(40))).toBe("1234e43");
+    expect(formatRank("1234" + "0".repeat(40))).toBe("1.234e43");
+    expect(formatRank("1020" + "0".repeat(40))).toBe("1.02e43");
   });
 
   it("non-numeric rank strings pass through untouched", () => {

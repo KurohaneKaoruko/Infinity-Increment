@@ -1,638 +1,280 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import {
-  state,
-  notice,
-  offline,
-  axiomPrompt,
-  saveDialog,
-  saveCode,
-  theme,
-  autoMode,
-  lbStatus,
-  era,
-  progress,
-  omegaMeter,
-  climbing,
-  rung,
-  climbText,
-  rungFill,
-  climbSpeed,
-  climbEta,
-  machines,
-  machineRoom,
-  machineCost,
-  machineAffordable,
-  incomeParts,
-  bootGame,
-  clickAction,
-  buyGen,
-  buyGenMax,
-  buyMachine,
-  buyMachineMax,
-  buyEra,
-  buyEraMax,
-  buyClick,
-  buyRecommended,
-  pulseAction,
-  openPolicyPrompt,
-  choosePolicy,
-  dismissAxiomPrompt,
-  dismissOffline,
-  toggleTheme,
-  toggleAutoMode,
-  openSaveDialog,
-  closeSaveDialog,
-  confirmImport,
-  copySaveCode,
-  editSaveCode,
-  offlineSummary,
-  eraRungStatus,
+  state, notice, offline, axiomPrompt, saveDialog, theme, lbStatus, era,
+  omegaMeter, climbing, rung, climbText, incomeParts, bootGame, clickAction,
+  buyGen, buyClick, toggleTheme, openSaveDialog, temporarySession, dismissOffline, offlineSummary, toggleAutoInvestment,
 } from "./gamestore";
 import { formatOrd } from "../core/ordinal/format";
-import { formatMoney, formatSeconds } from "./format";
-import {
-  moneyGenCost,
-  clickUpgradeCost,
-  MONEY_GENS,
-  PULSE_COST_TICKS,
-  PULSE_MAX_CHARGES,
-  PULSE_PROGRESS_SECONDS,
-  PULSE_MONEY_SECONDS,
-  RUN_POLICIES,
-  runPolicy,
-} from "../core/game/config";
-import { bestMoneyGen, checkpointEta, eraFrontier, moneyRate, clickValue, previewMoneyGen, stageThreshold } from "../core/game/engine";
-import { canUsePulse, pulseCharges, pulseReadyIn } from "../core/game/pulse";
-import {
-  CLIMB_RUNGS,
-  CLIMB_LENGTH,
-  FINITE_LAST,
-  FINAL_RUNG,
-  rungArgument,
-  rungArgumentMax,
-} from "../core/game/ops";
+import { formatEta, formatMoney } from "./format";
+import { clickUpgradeCost, MONEY_GENS, CLICK_UPGRADE, TIER_BOOST, runPolicy } from "../core/game/config";
+import { isAdvancing, moneyRate, clickValue, shopOffers, type BuyAmount } from "../core/game/engine";
 import { STATIC_ERAS } from "../core/game/eras";
-import { CODEX } from "./codex";
+import { CODEX, findCodex, searchCodex } from "./codex";
+import OrdinalLab from "./OrdinalLab";
+import InvestmentPlanner from "./InvestmentPlanner";
 import BoardPanel from "./BoardPanel";
-import { affordIn, compactClimbValue } from "./gameview";
+import PracticePanel from "./PracticePanel";
+import OperationsPanel, { LadderStrip } from "./OperationsPanel";
+import GameDialogs from "./GameDialogs";
+import Icon, { type IconName } from "./Icon";
 
-type Tab = "ops" | "shop" | "ladder" | "board" | "codex";
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: "ops", label: "运算" },
-  { id: "shop", label: "商店" },
-  { id: "ladder", label: "路线" },
-  { id: "board", label: "排行榜" },
-  { id: "codex", label: "图鉴" },
+type Tab = "ops" | "practice" | "shop" | "ladder" | "board" | "codex";
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: "ops", label: "运算", icon: "terminal" },
+  { id: "shop", label: "商店", icon: "shop" },
+  { id: "ladder", label: "阶梯", icon: "ladder" },
+  { id: "codex", label: "图鉴", icon: "book" },
+  { id: "practice", label: "小游戏", icon: "puzzle" },
+  { id: "board", label: "排行榜", icon: "board" },
 ];
 
-let booted = false;
-
-function focusDialog(element: HTMLDivElement): void {
-  queueMicrotask(() => {
-    if (element.isConnected) element.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  });
-}
-
-function dialogKeydown(event: KeyboardEvent, close: () => void): void {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    close();
-  } else if (event.key === "Tab") {
-    const dialog = event.currentTarget as HTMLDivElement;
-    const targets = [...dialog.querySelectorAll<HTMLElement>("button:not(:disabled), textarea, input, summary")]
-      .filter((element) => element.getClientRects().length > 0);
-    const first = targets[0];
-    const last = targets[targets.length - 1];
-    if (first && last && event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (first && last && !event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-}
-
 export default function App() {
-  if (!booted) {
-    booted = true;
-    bootGame();
-  }
+  bootGame();
   const [tab, setTab] = createSignal<Tab>("ops");
-  const dialogOpen = () => Boolean(offline() || axiomPrompt() || saveDialog());
-  const positionLabel = () =>
-    climbing()
-      ? `第 ${rung().n} 级 · ${rung().name}`
-      : `${era().name} · 周目 ${state().transcends}${runPolicy(state().policy) ? ` · ${runPolicy(state().policy)!.name}` : ""}`;
-
+  const [relayMode, setRelayMode] = createSignal(false);
+  const navigate = (page: Tab) => {
+    setTab(page);
+    document.documentElement.scrollTop = 0;
+  };
+  const reading = () => climbing() ? climbText() : formatOrd(state().alpha);
+  const live = () => isAdvancing(state());
   return (
     <div class="crt">
-      <Show when={offline()}>
-        {(report) => (
-          <div class="modal" role="dialog" aria-modal="true" aria-label="离线收益" ref={focusDialog} onKeyDown={(event) => dialogKeydown(event, dismissOffline)}>
-            <div class="panel modal-box compact-modal">
-              <div class="modal-head">
-                <span class="eyebrow">离线收益</span>
-                <button class="mini" onClick={dismissOffline}>关闭</button>
-              </div>
-              <div class="offline-gain">{offlineSummary(report())}</div>
-              <details class="utility-block">
-                <summary>结算规则</summary>
-                <p>收益 50% · 最多 24 小时；路线与自动采购最多模拟 1 小时。收益含自动采购已花费的算力。</p>
-              </details>
-              <button class="primary-action full" onClick={dismissOffline}>继续</button>
-            </div>
-          </div>
-        )}
-      </Show>
-
-      <Show when={axiomPrompt() && !offline() && !saveDialog()}>
-        <div class="modal" role="dialog" aria-modal="true" aria-label="选择策略" ref={focusDialog} onKeyDown={(event) => dialogKeydown(event, dismissAxiomPrompt)}>
-          <div class="panel modal-box compact-modal">
-            <div class="modal-head">
-              <div>
-                <div class="eyebrow">新周目</div>
-                <h2>选择策略</h2>
-              </div>
-              <button class="mini" onClick={dismissAxiomPrompt}>稍后</button>
-            </div>
-            <div class="policy-grid">
-              <For each={RUN_POLICIES}>
-                {(policy) => (
-                  <button
-                    class="policy-option"
-                    title={policy.desc}
-                    onClick={() => choosePolicy(policy.id)}
-                  >
-                    <strong>{policy.name}</strong>
-                    <span>货币 ×{policy.moneyMult}</span>
-                    <span>门槛 ×{policy.thresholdMult}</span>
-                  </button>
-                )}
-              </For>
-            </div>
-          </div>
-        </div>
-      </Show>
-
-      <Show when={saveDialog()}>
-        <div class="modal" role="dialog" aria-modal="true" aria-label="存档" ref={focusDialog} onKeyDown={(event) => dialogKeydown(event, closeSaveDialog)}>
-          <div class="panel modal-box compact-modal">
-            <div class="modal-head">
-              <span class="eyebrow">{saveDialog() === "export" ? "导出存档" : "导入存档"}</span>
-              <button class="mini" onClick={closeSaveDialog}>关闭</button>
-            </div>
-            <textarea
-              class="code-area"
-              aria-label="存档码"
-              readonly={saveDialog() === "export"}
-              value={saveCode()}
-              onInput={(event) => editSaveCode(event.currentTarget.value)}
-              placeholder={saveDialog() === "import" ? "粘贴存档码" : ""}
-              spellcheck={false}
-            />
-            <div class="dialog-row">
-              <Show when={saveDialog() === "export"}>
-                <button onClick={copySaveCode}>复制</button>
-              </Show>
-              <Show when={saveDialog() === "import"}>
-                <button class="primary-action" onClick={() => confirmImport(saveCode().trim())}>导入</button>
-              </Show>
-            </div>
-          </div>
-        </div>
-      </Show>
-
-      <header class="header panel" inert={dialogOpen()}>
+      <Show when={!!(axiomPrompt() || saveDialog())}><GameDialogs /></Show>
+      <header>
         <div class="header-top">
           <div class="brand">
-            <span class="title">INFINITY</span>
-            <span class="brand-sub">// terminal</span>
+            <svg width="35" height="24" viewBox="0 0 36 24" aria-hidden="true">
+              <path d="M18 12C10-1 2 4 2 12S10 25 18 12 34-1 34 12 26 25 18 12Z" fill="none" stroke="currentColor" stroke-width="2.6" />
+            </svg>
+            <span class="title">INFINITY<span>://terminal</span></span>
           </div>
-          <span class="route-chip">{positionLabel()}</span>
-          <button class="mini theme-toggle" onClick={toggleTheme} title="切换主题" aria-label="切换主题">
-            {theme() === "dark" ? "☀" : "☾"}
-          </button>
-        </div>
-        <div class="resource-strip">
-          <div class="resource-main">
-            <span class="eyebrow">算力</span>
-            <strong>{formatMoney(state().money)}</strong>
-            <span class="rate">+{formatMoney(moneyRate(state()))}/s</span>
+          <div class="tools">
+            <button onClick={() => openSaveDialog("export")} aria-label="导出存档码"><Icon name="save" />导出</button>
+            <button onClick={() => openSaveDialog("import")} aria-label="导入存档码">导入</button>
+            <button class="theme-toggle" onClick={toggleTheme} aria-label={theme() === "dark" ? "切换到亮色" : "切换到暗色"}>
+              <Icon name={theme() === "dark" ? "sun" : "moon"} /><span>{theme() === "dark" ? "亮色" : "暗色"}</span>
+            </button>
           </div>
-          <button class="quick-action" onClick={clickAction}>
-            +{clickValue(state())} <span>手算</span>
-          </button>
-          <button
-            class="auto-button"
-            classList={{ active: autoMode() }}
-            aria-pressed={autoMode()}
-            onClick={toggleAutoMode}
-            title="自动购买当前目标并部署机器"
-          >
-            自动 {autoMode() ? "开" : "关"}
-          </button>
         </div>
-        <Show when={notice()}>
-          <div class="notice" role="status" aria-live="polite">{notice()}</div>
+        <Show when={temporarySession()}>
+          <div class="storage-warning" role="alert">
+            <span>本地存储不可用，当前进度仅在本页保留。关闭或刷新前请导出存档。</span>
+            <button onClick={() => openSaveDialog("export")}>立即导出</button>
+          </div>
         </Show>
-        <nav class="tabs" aria-label="主导航">
-          <For each={TABS}>
-            {(tabItem) => (
-              <Show when={tabItem.id !== "board" || lbStatus() !== "hidden"}>
-                <button
-                  class="tab"
-                  classList={{ active: tab() === tabItem.id }}
-                  aria-current={tab() === tabItem.id ? "page" : undefined}
-                  onClick={() => setTab(tabItem.id)}
-                >
-                  {tabItem.label}
-                </button>
-              </Show>
-            )}
-          </For>
+        <div class="status-line panel">
+          <div class="reading">
+            <div class="dim"><span class="live-dot" classList={{ paused: !live() }} />
+              {climbing() ? "当前数值 · 第 " + rung().n + " 级" : "α · " + era().short + " · 转生 " + state().transcends + " 次"}
+              <Show when={!climbing() && state().policy}> · {runPolicy(state().policy)?.name}</Show>
+            </div>
+            <Show when={!climbing() && state().alpha.length > 1 && reading().length > 22}
+              fallback={<strong class="alpha">{reading()}</strong>}>
+              <details class="expanded-alpha">
+                <summary title="查看完整序数"><strong class="alpha">{formatOrd(state().alpha.slice(0, 1))}</strong>
+                  <span>另有 {state().alpha.length - 1} 项</span></summary>
+                <div>{reading()}</div>
+              </details>
+            </Show>
+          </div>
+          <div class="balance"><div class="dim">算力预算</div><strong>{formatMoney(state().money)}</strong></div>
+          <div class="income"><div class="dim">每秒产出</div><strong>+{formatMoney(moneyRate(state()))}<small>/s</small></strong></div>
+          <button class="manual" onClick={clickAction}>
+            <Icon name="compute" size={18} />手动计算 <b>+{clickValue(state())}</b>
+          </button>
+        </div>
+        <nav class="tabs" aria-label="游戏页面">
+          <For each={TABS}>{t => (
+            <Show when={t.id !== "board" || lbStatus() === "ready" || lbStatus() === "error"}>
+              <button class="tab" classList={{ active: tab() === t.id }} data-tab={t.id}
+                aria-current={tab() === t.id ? "page" : undefined} onClick={() => navigate(t.id)}>
+                <Icon name={t.icon} />{t.label}
+              </button>
+            </Show>
+          )}</For>
         </nav>
       </header>
-
-      <main class="content" inert={dialogOpen()}>
-        <Show when={tab() === "ops"}>
-          <Show when={climbing()} fallback={<EraOpsPanel />}>
-            <ClimbPanel />
-          </Show>
-          <PulsePanel />
-        </Show>
-        <Show when={tab() === "shop"}>
-          <ShopPanel />
-        </Show>
-        <Show when={tab() === "ladder"}>
-          <RoutePanel />
-        </Show>
-        <Show when={tab() === "board"}>
-          <BoardPanel />
-        </Show>
-        <Show when={tab() === "codex"}>
-          <CodexPanel />
-        </Show>
-      </main>
-    </div>
-  );
-}
-
-function ClimbPanel() {
-  const current = () => rung();
-  const percent = () => Math.round(rungFill() * 100);
-  const argument = () => rungArgument(current().n, state().rungProgress).toLocaleString();
-  const argumentMax = () => rungArgumentMax(current().n).toLocaleString();
-  return (
-    <section class="page panel game-page">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">主线 · {current().n}/{CLIMB_LENGTH}</span>
-          <h1>{current().name}</h1>
-        </div>
-        <span class="phase-tag">{current().phase === "finite" ? "有限" : "序数"}</span>
-      </div>
-
-      <div class="climb-value">{compactClimbValue(state())}</div>
-      <Show when={current().n === FINAL_RUNG}>
-        <details class="notation-details">
-          <summary>F(α) = φ_α(0) · 展开记号</summary>
-          <div>{climbText()}</div>
-        </details>
-      </Show>
-      <div class="progress-line">
-        <span>{argument()} / {argumentMax()} {current().unit}</span>
-        <strong>{percent()}%</strong>
-      </div>
-      <div
-        class="bar large"
-        aria-label="当前阶段进度"
-        role="progressbar"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={percent()}
-      >
-        <div class="bar-fill" style={{ width: `${rungFill() * 100}%` }} />
-      </div>
-      <div class="run-line">
-        <span>+{climbSpeed().toFixed(2)} {current().unit}/s</span>
-        <Show when={Number.isFinite(climbEta())}>
-          <span>完成约 {formatSeconds(climbEta())}</span>
-        </Show>
-      </div>
-
-      <div class="action-grid">
-        <button class="primary-action" disabled={!machineAffordable()} onClick={buyMachine}>
-          <span>{machineRoom() > 0 ? "部署 1 台" : "部署已满"}</span>
-          <strong>{machineRoom() > 0 ? formatMoney(machineCost()) : `${machines()}/${current().maxDrivers}`}</strong>
-        </button>
-        <button class="secondary-action" disabled={!machineAffordable()} onClick={buyMachineMax}>
-          <span>全部部署</span>
-          <small>{machines()}/{current().maxDrivers} · 空位 {machineRoom()}</small>
-        </button>
-      </div>
-      <Show when={machineRoom() > 0 && !machineAffordable()}>
-        <div class="afford-hint">约 {formatSeconds(affordIn(state(), machineCost()))} 可部署</div>
-      </Show>
-
-      <div class="goal-card">
-        <span class="eyebrow">下一节点</span>
-        <strong>{current().nextNotation}</strong>
-        <span>满格后切换</span>
-      </div>
-      <Show when={current().n === FINAL_RUNG}>
-        <div class="milestone">Γ₀ → ψ 路线</div>
-      </Show>
-    </section>
-  );
-}
-
-function EraOpsPanel() {
-  const targetIndex = () => eraFrontier(state());
-  const target = () => era().gens[targetIndex()]!;
-  const targetStatus = () => eraRungStatus(targetIndex());
-  const owned = () => state().eraGens.reduce((sum, count) => sum + count, 0);
-  const targetLabel = () => targetIndex() >= 0 ? formatOrd([target().increment(state().alpha, 1)]) : "等待下一纪元";
-  const localFill = () => Math.max(0, Math.min(1, progress() * era().gens.length - targetIndex()));
-  return (
-    <section class="page panel game-page">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">纪元 · {era().short}</span>
-          <h1>{era().name}</h1>
-        </div>
-        <span class="phase-tag">周目 {state().transcends}</span>
-      </div>
-
-      <div class="era-alpha">{formatOrd(state().alpha)}</div>
-      <div class="progress-line">
-        <span>路线进度</span>
-        <strong>{(progress() * 100).toFixed(1)}%</strong>
-      </div>
-      <div class="bar large" role="progressbar" aria-label="纪元路线进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number((progress() * 100).toFixed(1))}>
-        <div class="bar-fill" style={{ width: `${progress() * 100}%` }} />
-      </div>
-
-      <Show when={targetIndex() >= 0} fallback={<div class="goal-card">等待下一纪元</div>}>
-        <div class="goal-card era-target">
-          <div>
-            <span class="eyebrow">节点 {targetIndex() + 1}/{era().gens.length}</span>
-            <strong>{targetLabel()}</strong>
-            <span>{target().wall ? "纪元终点" : "当前目标"}</span>
+      <main>
+        <Show when={offline()}>{r => <section class="panel offline-report" aria-label="离线结算">
+          <Icon name="clock" size={21} />
+          <div><strong>离线结算</strong> {offlineSummary(r())}
+            <div class="dim">离线产出 50% · 主线正常推进 · 最长 24 小时</div>
           </div>
-          <div class="target-owned">×{targetStatus().owned}</div>
-          <button
-            class="primary-action"
-            disabled={!targetStatus().affordable}
-            onClick={() => buyEra(targetIndex())}
-          >
-            <span>购买</span>
-            <strong>{formatMoney(targetStatus().cost)}</strong>
-          </button>
-          <button
-            class="mini"
-            disabled={!targetStatus().affordable}
-            onClick={() => buyEraMax(targetIndex())}
-          >
-            全买
-          </button>
-        </div>
+          <button class="text-link" aria-label="收起离线结算" onClick={dismissOffline}><Icon name="close" /></button>
+        </section>}</Show>
+        <Show when={tab() === "ops"}><OperationsPanel ladder={() => navigate("ladder")} shop={() => navigate("shop")} /></Show>
+        <Show when={tab() === "practice"}><PracticePanel back={() => navigate("ops")} relay={relayMode()} setRelay={setRelayMode} /></Show>
+        <Show when={tab() === "shop"}><ShopPanel /></Show>
+        <Show when={tab() === "ladder"}>
+          <div class="dashboard panorama">
+            <section class="panel"><div class="panel-title">运算阶梯 <span>点选任一级试算</span></div><LadderStrip interactive /></section>
+            <section class="panel">
+              <div class="panel-title">里程碑</div>
+              <div class="meter-stats">有限阶梯 → ω <strong>{(omegaMeter() * 100).toFixed(2)}%</strong></div>
+              <p class="dim">百分比表示游戏路线的完成度。大基数路线会继续延伸。</p>
+              <EraRoadmap />
+              <p>{era().wallDesc}</p>
+            </section>
+          </div>
+        </Show>
+        <Show when={tab() === "board"}><BoardPanel /></Show>
+        <Show when={tab() === "codex"}><CodexPanel /></Show>
+      </main>
+      <Show when={tab() !== "practice" && tab() !== "shop" && tab() !== "ops" && notice()}>
+        <div class="notice" role="status">{notice()}</div>
       </Show>
-
-      <div class="run-line node-progress">
-        <span>本节点 {(localFill() * 100).toFixed(0)}% · 门槛 {stageThreshold(state()).toLocaleString()}</span>
-        <span>{Number.isFinite(checkpointEta(state())) ? `约 ${formatSeconds(checkpointEta(state()))}` : "购买后开始推进"}</span>
-      </div>
-      <Show when={targetIndex() >= 0 && !targetStatus().affordable}>
-        <div class="afford-hint">约 {formatSeconds(affordIn(state(), targetStatus().cost))} 可购买</div>
-      </Show>
-      <div class="subline">已部署 {owned()} 台 · 目标：{era().wallName}</div>
-      <Show when={!state().policy}>
-        <button class="mini" onClick={openPolicyPrompt}>选择运行策略</button>
-      </Show>
-
-      <details class="node-details">
-        <summary>查看全部节点</summary>
-        <div class="node-list">
-          <For each={era().gens}>
-            {(generator, index) => {
-              const status = () => eraRungStatus(index());
-              return (
-                <Show
-                  when={!status().locked}
-                  fallback={<div class="node-row locked"><span>···</span><span>未解锁</span></div>}
-                >
-                  <div class="node-row">
-                    <span>{generator.name}</span>
-                    <span>×{status().owned}</span>
-                    <button class="mini" disabled={index() < targetIndex() || !status().affordable} onClick={() => buyEra(index())}>
-                      {index() < targetIndex() ? "已完成" : "买"}
-                    </button>
-                    <span class="cost">{formatMoney(status().cost)}</span>
-                  </div>
-                </Show>
-              );
-            }}
-          </For>
-        </div>
-      </details>
-    </section>
-  );
-}
-
-function PulsePanel() {
-  const charges = () => pulseCharges(state());
-  const supply = () => moneyRate(state()).mul(PULSE_MONEY_SECONDS);
-  return (
-    <section class="panel pulse-panel" aria-label="脉冲操作">
-      <div class="pulse-meter">
-        <strong>脉冲 {charges()}/{PULSE_MAX_CHARGES}</strong>
-        <span>{charges() === PULSE_MAX_CHARGES ? "已充满" : `${pulseReadyIn(state())}s 充能`}</span>
-        <div class="pulse-track" aria-hidden="true">
-          <div style={{ width: `${charges() === PULSE_MAX_CHARGES ? 100 : (state().pulseTicks % PULSE_COST_TICKS) / PULSE_COST_TICKS * 100}%` }} />
-        </div>
-      </div>
-      <div class="pulse-actions">
-        <button disabled={!canUsePulse(state(), "progress")} onClick={() => pulseAction("progress")} title="消耗 1 格，推进已部署机器；遇到节点即停止">
-          <strong>推进 +{PULSE_PROGRESS_SECONDS}s</strong><small>消耗 1 格</small>
-        </button>
-        <button disabled={!canUsePulse(state(), "money")} onClick={() => pulseAction("money")} title={`消耗 1 格，领取当前产出 ${PULSE_MONEY_SECONDS} 秒的算力`}>
-          <strong>补给 +{formatMoney(supply())}</strong><small>消耗 1 格</small>
-        </button>
-      </div>
-    </section>
+    </div>
   );
 }
 
 function ShopPanel() {
-  const recommended = createMemo(() => bestMoneyGen(state()));
+  const income = createMemo(incomeParts);
+  const [amount, setAmount] = createSignal<BuyAmount>(climbing() ? 1 : "max");
+  const offers = createMemo(() => shopOffers(state(), amount()));
+  const clickCost = () => clickUpgradeCost(state().clickLevel);
+  const upgradedClick = () => clickValue({ ...state(), clickLevel: state().clickLevel + 1 });
+  const clicksToRecover = () => Math.ceil(clickCost() / (upgradedClick() - clickValue(state())));
   return (
-    <section class="page panel shop-page">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">经济</span>
-          <h1>商店</h1>
+    <div class="dashboard shop">
+      <section class="panel">
+        <div class="panel-title">算力生成器
+          <div class="amounts" role="group" aria-label="购买数量">
+            <For each={[1, 10, "max"] as const}>{n => (
+              <button aria-pressed={amount() === n} onClick={() => setAmount(n)}>{n === "max" ? "最大" : "×" + n}</button>
+            )}</For>
+          </div>
         </div>
-        <strong class="total-rate">+{formatMoney(moneyRate(state()))}/s</strong>
-      </div>
-
-      <Show when={recommended() >= 0}>
-        <button class="recommended-buy" onClick={buyRecommended}>
-          <span>优先升级 · {MONEY_GENS[recommended()]!.name}</span>
-          <span>收益/价格最高 →</span>
-        </button>
-      </Show>
-
-      <div class="income-strip">
-        <span>基础 {incomeParts().base.toFixed(1)}</span>
-        <span>检查点 ×{formatMoney(incomeParts().checkpoint)}</span>
-        <span>周目 ×{incomeParts().cycle}</span>
-        <span>策略 ×{incomeParts().policy}</span>
-      </div>
-
-      <div class="purchase-list">
-        <For each={MONEY_GENS}>
-          {(generator, index) => {
-            const count = () => state().gens[index()] ?? 0;
-            const cost = () => moneyGenCost(index(), count());
-            const preview = () => previewMoneyGen(state(), index());
-            const next = () => state().gens[index() + 1] ?? 0;
-            return (
-              <div class="purchase-row" title={`${generator.what} ${generator.why}`}>
-                <button class="purchase-main" onClick={() => buyGen(index())} disabled={state().money.lt(cost())}>
-                  <span class="purchase-name">{generator.name} <small>×{count()}</small></span>
-                  <span class="purchase-gain">+{formatMoney(preview().increase)}/s</span>
-                  <span class="cost">{formatMoney(cost())}</span>
-                </button>
-                <button class="mini" onClick={() => buyGenMax(index())} disabled={state().money.lt(cost())}>全买</button>
-                <Show when={next() > 0}>
-                  <span class="purchase-boost">上层 ×{(1 + 0.25 * next()).toFixed(2)}</span>
-                </Show>
-              </div>
-            );
-          }}
-        </For>
-      </div>
-
-      <div class="subsection">
-        <div class="subsection-head">
-          <span>手动算力</span>
-          <span class="dim">Lv.{state().clickLevel} · +{clickValue(state())}/次</span>
-        </div>
-        <button
-          class="purchase-main upgrade-row"
-          onClick={() => buyClick()}
-          disabled={state().money.lt(clickUpgradeCost(state().clickLevel))}
-        >
-          <span>升级手算</span>
-          <span class="cost">{formatMoney(clickUpgradeCost(state().clickLevel))}</span>
-        </button>
-      </div>
-
-      <details class="utility-block">
-        <summary>存档</summary>
-        <div class="save-row">
-          <button class="mini" onClick={() => openSaveDialog("export")}>导出</button>
-          <button class="mini" onClick={() => openSaveDialog("import")}>导入</button>
-        </div>
-      </details>
-    </section>
-  );
-}
-
-function RoutePanel() {
-  return (
-    <section class="page panel route-page">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">路线</span>
-          <h1>{climbing() ? "运算阶梯" : "纪元链"}</h1>
-        </div>
-        <span class="phase-tag">{climbing() ? `${(omegaMeter() * 100).toFixed(0)}%` : `${(progress() * 100).toFixed(1)}%`}</span>
-      </div>
-      <Show when={climbing()} fallback={<EraRoadmap />}>
-        <LadderStrip />
-        <div class="route-foot">前 {FINITE_LAST} 级为有限记号；之后进入序数检查点。数学说明见图鉴。</div>
-      </Show>
-    </section>
-  );
-}
-
-function LadderStrip() {
-  return (
-    <div class="ladder">
-      <For each={CLIMB_RUNGS}>
-        {(rungDef) => {
-          const done = () => state().phase === "era" || rungDef.n < state().rung;
-          const current = () => state().phase === "climb" && rungDef.n === state().rung;
+        <For each={MONEY_GENS}>{(g, i) => {
+          const owned = () => state().gens[i()] ?? 0;
+          const quote = () => offers()[i()];
+          const count = () => quote()?.count ?? 0;
+          const cost = () => quote() ? formatMoney(quote()!.cost) : "已封顶";
           return (
-            <div class="ladder-rung" classList={{ done: done(), current: current() }}>
-              <span class="ladder-n">{String(rungDef.n).padStart(2, "0")}</span>
-              <span class="ladder-glyph">{rungDef.glyph}</span>
-              <span class="ladder-name">{rungDef.name}<span class="dim"> → {rungDef.nextNotation}</span></span>
-              <span class="ladder-mark">{done() ? "✓" : current() ? "▸" : "·"}</span>
+            <div class="shop-item">
+              <div class="shop-info">
+                <div><b>{g.name}</b> <span class="dim">×{owned()}</span></div>
+                <span class="delta">
+                  <Show when={quote()}>{q => <>
+                    实际 +{formatMoney(q().increase)}/s
+                    <Show when={q().payback}>{t => <small classList={{ gold: q().fastest }}>
+                      {q().fastest ? "最快回本" : "回本"} {t().lt(1) ? "＜1 秒" : "约 " + formatEta(t().toNumber())}
+                    </small>}</Show>
+                  </>}</Show>
+                </span>
+                <button disabled={!quote()?.affordable} onClick={() => buyGen(i(), amount())}
+                  aria-label={"购买" + count() + "台" + g.name + "，" + cost() + " 算力"}>
+                  <Show when={amount() !== 1 && count() > 0}>×{count()} </Show><Icon name="bolt" size={14} />{cost()}
+                </button>
+              </div>
+              <p class="dim">{g.what} 基础产出 +{g.baseRate}/s。
+                <Show when={i() > 0}>每台额外提升{MONEY_GENS[i() - 1]!.name} {TIER_BOOST * 100}%。</Show>
+              </p>
             </div>
           );
-        }}
-      </For>
+        }}</For>
+        <div class="shop-item">
+          <div class="shop-info">
+            <div><b>{CLICK_UPGRADE.name}</b> <span class="dim">Lv.{state().clickLevel}</span></div>
+            <span class="delta">每次点击 +{clickValue(state())}</span>
+            <button aria-label="升级手动算力" onClick={buyClick} disabled={!Number.isFinite(clickCost()) || state().money.lt(clickCost())}>
+              <Icon name="bolt" size={14} />{formatMoney(clickCost())}
+            </button>
+          </div>
+          <p class="dim"><Show when={Number.isFinite(clickCost())} fallback="手动算力已封顶。">
+            升级后每次点击获得 {formatMoney(upgradedClick())} 算力，约 {formatMoney(clicksToRecover())} 次点击回本。
+          </Show></p>
+        </div>
+        <InvestmentPlanner />
+      </section>
+      <aside class="panel income-parts">
+        <div class="panel-title">产出明细</div>
+        <div>基础产出 <b>{formatMoney(income().base)}/s</b></div>
+        <div>位置倍率 <b>×{formatMoney(income().position)}</b></div>
+        <div>转生倍率 <b>×{income().prestige}</b></div>
+        <div>策略倍率 <b>×{income().policy}</b></div>
+        <div class="gold">总产出 <b>{formatMoney(income().total)}/s</b></div>
+        <p class="dim">回本时间 = 总价 ÷ 每秒增产，按当前倍率估算，已计入相邻档位的加成。金色标出当前买得起且回本最快的方案。</p>
+        <p class="dim">算力生成器跨级保留。</p>
+        <label class="auto-invest">
+          <input type="checkbox" checked={state().autoInvest} onChange={toggleAutoInvestment} /> 自动采购生成器
+        </label>
+        <p class="dim">{state().autoDeploy ? "开启后，自动采购会保留下一台主线机器的预算。" : "自动部署已关闭。开启自动部署后才会自动采购。"}</p>
+        <Show when={notice()}><p class="practice-notice" role="status">{notice()}</p></Show>
+      </aside>
     </div>
   );
 }
 
+/** the endless chain of notation systems, walked so far */
 function EraRoadmap() {
-  const index = () => state().era;
+  const idx = () => state().era;
+  const climbingNow = () => state().phase === "climb";
   return (
-    <div class="roadmap compact-roadmap">
-      <div class="roadmap-item" classList={{ current: state().phase === "climb" }}>
-        <span>{state().phase === "climb" ? "▸" : "✓"}</span> 运算阶梯 <small>Γ₀</small>
+    <div class="roadmap">
+      <div class="panel-title">纪元链</div>
+      <div class="roadmap-item" classList={{ current: climbingNow() }}>
+        <span class="dim">{climbingNow() ? "▸" : "✔"}</span> 运算阶梯 · 0 → ω
+        <span class="dim"> → Γ₀</span>
       </div>
       <For each={STATIC_ERAS.slice(1)}>
-        {(definition, offset) => {
-          const eraIndex = offset() + 1;
+        {(e, i) => {
+          const n = i() + 1;
           return (
-            <div class="roadmap-item" classList={{ done: eraIndex < index(), current: eraIndex === index() }}>
-              <span>{eraIndex < index() ? "✓" : eraIndex === index() ? "▸" : "·"}</span>
-              {definition.short} <small>{definition.wallName}</small>
+            <div class="roadmap-item" classList={{ done: n < idx(), current: !climbingNow() && n === idx() }}>
+              <span class="dim">{n < idx() ? "✔" : n === idx() && !climbingNow() ? "▸" : "·"}</span> {e.name}
+              <span class="dim"> → {e.wallName}</span>
             </div>
           );
         }}
       </For>
-      <div class="roadmap-item" classList={{ current: index() >= STATIC_ERAS.length }}>
-        <span>{index() >= STATIC_ERAS.length ? "▸" : "·"}</span> 大基数主题路线 <small>∞</small>
+      <div
+        class="roadmap-item"
+        classList={{
+          done: idx() > STATIC_ERAS.length - 1,
+          current: !climbingNow() && idx() >= STATIC_ERAS.length,
+        }}
+      >
+        <span class="dim">{!climbingNow() && idx() >= STATIC_ERAS.length ? "▸" : "·"}</span> 纪元 IV+ ·
+        大基数无尽阶梯
+        <span class="dim"> → 持续延伸</span>
       </div>
     </div>
   );
 }
 
 function CodexPanel() {
-  const [selected, setSelected] = createSignal<string | null>("omega");
-  const entry = () => CODEX.find((item) => item.id === selected()) ?? null;
+  const [entry, setEntry] = createSignal(findCodex("omega")!);
+  const [query, setQuery] = createSignal("");
+  const matches = createMemo(() => searchCodex(query()));
+  const choose = (id: string) => {
+    const item = findCodex(id);
+    if (item) setEntry(item);
+  };
   return (
-    <section class="codexpanel panel page">
-      <div class="section-head">
-        <div>
-          <span class="eyebrow">参考</span>
-          <h1>图鉴</h1>
+    <div class="codexpanel">
+      <aside class="panel codex-index">
+        <div class="panel-title">数学图鉴 <span>{CODEX.length} 个词条</span></div>
+        <input type="search" aria-label="搜索图鉴" placeholder="查找名称或符号，如 Γ₀" value={query()}
+          onInput={e => setQuery(e.currentTarget.value)}
+          onKeyDown={e => {
+            if (e.isComposing) return;
+            if (e.key === "Enter" && matches().length) setEntry(matches()[0]!);
+            if (e.key === "Escape") setQuery("");
+          }} />
+        <div class="codex-list">
+          <For each={matches()} fallback={<p class="dim" role="status">没有匹配的词条。试试「序数」或「ω」。</p>}>
+            {c => <button class="codex-term" aria-pressed={entry() === c} onClick={() => setEntry(c)}>{c.title}</button>}
+          </For>
         </div>
-        <span class="dim">数学说明放在这里</span>
+        <select aria-label="选择图鉴词条" value={entry().id} onChange={e => choose(e.currentTarget.value)}>
+          <For each={CODEX}>{c => <option value={c.id}>{c.title}</option>}</For>
+        </select>
+      </aside>
+      <div class="panel codex-content">
+        <article class="codex-text" aria-live="polite"><h2>{entry().title}</h2><p>{entry().text}</p></article>
+        <OrdinalLab />
       </div>
-      <div class="codex-list">
-        <For each={CODEX}>
-          {(item) => (
-            <button
-              class="mini codex-term"
-              classList={{ active: selected() === item.id }}
-              onClick={() => setSelected(item.id)}
-            >
-              {item.title}
-            </button>
-          )}
-        </For>
-      </div>
-      <Show when={entry()}>
-        {(item) => <div class="codex-text">{item().text}</div>}
-      </Show>
-    </section>
+    </div>
   );
 }

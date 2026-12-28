@@ -1,29 +1,53 @@
 /* Web binding of PlatformStorage — the ONLY place that touches browser
  * storage. Everything in src/core stays platform-free. */
 import type { PlatformStorage } from "../core/platform/types";
+import { MemoryStorage } from "../core/platform/memory";
 
 export class LocalStorage implements PlatformStorage {
+  private readonly memory = new MemoryStorage();
+  private temporary = false;
+
+  constructor(private readonly onUnavailable?: () => void) {}
+
+  // Once access fails, keep this session isolated. Otherwise an older save on
+  // disk could replace newer, unsaved progress or vice versa on the next tick.
+  private useMemory(): void {
+    this.temporary = true;
+    this.onUnavailable?.();
+  }
+
   load(key: string): string | null {
+    if (this.temporary) return this.memory.load(key);
     try {
-      return window.localStorage.getItem(key);
+      const value = window.localStorage.getItem(key);
+      if (value !== null) this.memory.save(key, value);
+      return value;
     } catch {
-      return null; // storage unavailable (private mode etc.)
+      this.useMemory();
+      return this.memory.load(key);
     }
   }
 
   save(key: string, value: string): void {
+    this.memory.save(key, value);
+    if (this.temporary) return;
     try {
       window.localStorage.setItem(key, value);
     } catch {
-      // quota / unavailable: drop silently, autosave retries later
+      this.useMemory();
     }
   }
 
   remove(key: string): void {
+    this.memory.remove(key);
+    if (this.temporary) return;
     try {
       window.localStorage.removeItem(key);
     } catch {
-      // ignore
+      this.useMemory();
     }
   }
+
+  getItem(key: string): string | null { return this.load(key); }
+  setItem(key: string, value: string): void { this.save(key, value); }
 }

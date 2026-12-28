@@ -1,56 +1,46 @@
-/* Game-aware catch-up: real transitions + optional purchasing, never a final
- * rate retroactively applied to time spent at an earlier checkpoint. */
-import { bn } from "../bignum";
-import {
-  OFFLINE_CAP_MS,
-  OFFLINE_EFFICIENCY,
-  OFFLINE_MAX_TICKS,
-  type OfflineReport,
-} from "../save/offline";
-import { PULSE_CAP_TICKS, TICK_MS, TICKS_PER_SECOND } from "./config";
-import { autoPurchase, checkpointEta, moneyRate, tick, type GameEvent } from "./engine";
+import { bn, type BigNum } from "../bignum";
+import { settleOffline, type OfflineReport } from "../save/offline";
+import { PULSE_CAP_TICKS, TICK_MS } from "./config";
+import { idleSpan, moneyRate, stepPosition } from "./engine";
 import type { GameState } from "./state";
 
-export function settleGameOffline(s: GameState, now: number, automatic: boolean): {
-  state: GameState;
-  report: OfflineReport;
-  events: GameEvent[];
-} {
-  const elapsed = Math.max(0, Math.min(now - s.lastSeen, OFFLINE_CAP_MS));
-  const ticks = Math.min(Math.floor(elapsed / TICK_MS), OFFLINE_MAX_TICKS);
-  let current = s;
-  let moneyGain = bn(0);
-  const events: GameEvent[] = [];
-  for (let i = 0; i < ticks; i++) {
-    const gain = moneyRate(current).mul(OFFLINE_EFFICIENCY / TICKS_PER_SECOND);
-    const result = tick(current);
-    current = { ...result.state, money: current.money.add(gain) };
-    moneyGain = moneyGain.add(gain);
-    events.push(...result.events);
-    if (automatic) current = autoPurchase(current);
-  }
+export interface GameOfflineReport extends OfflineReport {
+  spent: BigNum;
+  breakthroughs: number;
+  eras: number;
+}
 
-  // Beyond the bounded simulation, only passive income is settled. Position
-  // is frozen at the simulation horizon; the UI exposes this cap explicitly.
-  const passiveSeconds = (elapsed - ticks * TICK_MS) / 1000;
-  const passiveGain = moneyRate(current).mul(passiveSeconds * OFFLINE_EFFICIENCY);
-  moneyGain = moneyGain.add(passiveGain);
-  current = {
-    ...current,
-    money: current.money.add(passiveGain),
-    pulseTicks: Math.min(PULSE_CAP_TICKS, s.pulseTicks + Math.floor(elapsed / TICK_MS)),
-    lastSeen: Math.max(s.lastSeen, now),
-  };
-  if (automatic && passiveSeconds > 0) current = autoPurchase(current);
-
-  return {
-    state: current,
-    events,
-    report: {
-      seconds: elapsed / 1000,
-      moneyGain,
-      ticksApplied: ticks,
-      hitWall: !Number.isFinite(checkpointEta(current)),
+/** Auto-deploy pays full prices from the running balance and carries the
+ * current run policy across walls. Manual mode still waits for the player. */
+export function catchUp(start: GameState, now: number) {
+  let spent = bn(0);
+  let breakthroughs = 0;
+  const { state, report } = settleOffline(start, {
+    lastSeen: start.lastSeen, now, moneyRate, batch: idleSpan,
+    step(s) {
+      const result = stepPosition(s);
+      if (result.spent) spent = spent.add(result.spent);
+      if (result.events.some(e => e.kind === "mutation" || e.kind === "transcended" || e.kind === "checkpoint")) {
+        breakthroughs++;
+      }
+      return result.state;
     },
+    isEqual(a, b) {
+      if (a.pendingAxiom) return true;
+      // With automation, even an idle machine can start once the wallet fills.
+      if (a.autoDeploy) return false;
+      return a.phase === "climb"
+        ? a.rung === b.rung && a.rungProgress === b.rungProgress
+        : a.era === b.era && a.alpha === b.alpha;
+    },
+    credit(s, income) {
+      return { ...s, money: s.money.add(income) };
+    },
+  });
+  const eras = state.era - start.era;
+  const pulseTicks = Math.min(PULSE_CAP_TICKS, start.pulseTicks + Math.floor(report.seconds * 1000 / TICK_MS));
+  return {
+    state: { ...state, pulseTicks, lastSeen: Math.max(now, start.lastSeen) },
+    report: { ...report, spent, breakthroughs, eras },
   };
 }

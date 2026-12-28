@@ -135,13 +135,6 @@ function count(p: number): string {
   return Math.floor(p).toLocaleString("en-US");
 }
 
-/** "10" followed by n zeros, or the exponent form once that gets silly. */
-function tens(exp: number): string {
-  const e = Math.floor(exp);
-  if (e <= 12) return String(10 ** e).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `10^${count(e)}`;
-}
-
 /** k 个 Knuth 上箭头,写成 a↑↑…↑b;k 大了就退回计数写法(这本身就是「写不下」的信号)。 */
 export function arrowNotation(base: string, k: number, arg: string): string {
   const n = Math.max(2, Math.floor(k));
@@ -212,8 +205,8 @@ const RUNGS: Rung[] = [
     glyph: "+",
     phase: "finite",
     unit: "计数",
-    what: "反复执行 +1。数值就是累加的次数 —— 这一级能写下的最大数,是一个位数有限的整数。",
-    mutation: "加法被折叠成乘法:同一个加数重复很多次,不必再逐次写下来。",
+    what: "每一步加 1。机器越多，每秒前进的步数也越多。",
+    mutation: "把 10 重复相加 n 次，就能用乘法写成 10·n。",
     nextNotation: "10·n",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -229,8 +222,8 @@ const RUNGS: Rung[] = [
     glyph: "×",
     phase: "finite",
     unit: "倍数",
-    what: "把加法折叠成乘法:同一个加数重复很多次。进度是倍数,数值是 10·进度。",
-    mutation: "乘法被折叠成乘方:乘数本身开始被重复 —— 10·n 变成 10^n。",
+    what: "每一步加 10。n 从上一关的计数继续增长，读数为 10·n。",
+    mutation: "把 10 连乘 n 次，读数改写成 10^n。",
     nextNotation: "10^n",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -246,8 +239,8 @@ const RUNGS: Rung[] = [
     glyph: "^",
     phase: "finite",
     unit: "指数",
-    what: "把乘法折叠成乘方:同一个因数重复很多次。进度是指数,数值是 10^进度 —— 一个 1 后面跟那么多个 0。",
-    mutation: "乘方被折叠成迭代幂次:指数自己也被重复 —— 箭头从一个变成两个。",
+    what: "10^n 是 1 后面接 n 个零。每推进一步，指数增加 1。",
+    mutation: "让指数也变成幂，逐层搭起 10 的指数塔。",
     nextNotation: "10↑↑n",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -263,8 +256,8 @@ const RUNGS: Rung[] = [
     glyph: "↑↑",
     phase: "finite",
     unit: "塔高",
-    what: "把乘方折叠成迭代幂次(超运算第 4 级)。进度是塔高,数值是 10↑↑塔高 —— 10 的指数塔垒到那么高。",
-    mutation: "再折一层:塔本身被重复,箭头从一个变成两个。",
+    what: "10↑↑3 = 10^(10^10)。从塔顶向下计算，n 表示塔高。",
+    mutation: "反复执行双箭头运算，得到三个箭头的五级超运算。",
     nextNotation: "10↑↑↑n",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -280,8 +273,8 @@ const RUNGS: Rung[] = [
     glyph: "↑↑↑",
     phase: "finite",
     unit: "高度",
-    what: "超运算第 5 级:把迭代幂次再迭代一次。进度是高度,数值是 10↑↑↑高度。",
-    mutation: "再折一层:三个箭头变成四个。",
+    what: "10↑↑↑2 = 10↑↑10。右参数每增加 1，就用上一个结果作为下一座塔的高度。",
+    mutation: "再迭代一次，箭头从三个增加到四个。",
     nextNotation: "10↑↑↑↑n",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -297,8 +290,8 @@ const RUNGS: Rung[] = [
     glyph: "↑↑↑↑",
     phase: "finite",
     unit: "高度",
-    what: "超运算第 6 级。科学计数法早就失效,指数塔也写不下了 —— 但箭头还够用。",
-    mutation: "再折一层:四个箭头变成五个。",
+    what: "10↑↑↑↑2 = 10↑↑↑10。游戏只追踪记号和参数，无需写出完整数值。",
+    mutation: "重复四箭头运算，用五个箭头记录结果。",
     nextNotation: "10↑↑↑↑↑n",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -314,8 +307,8 @@ const RUNGS: Rung[] = [
     glyph: "↑⁵",
     phase: "finite",
     unit: "高度",
-    what: "超运算第 7 级,五个箭头。到这里,人已经不再逐层去数箭头了 —— 数的是「要写几个箭头」。",
-    mutation: "切换到参数化上箭头记号:把有限箭头个数 k 显式作为参数。",
+    what: "读数中的五个箭头固定，机器推动右边的参数 n 增长。",
+    mutation: "接下来固定右参数为 3，让机器增加箭头个数 k。",
     nextNotation: "10↑^k 3",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -331,9 +324,8 @@ const RUNGS: Rung[] = [
     glyph: "↑^k",
     phase: "finite",
     unit: "箭头数",
-    what: "进度就是箭头个数 k。数值是 10↑^k 3 —— 一个用 k 个箭头写出来的数,而 k 本身在长大。",
-    mutation:
-      "本游戏在此把自然数序列抽象为其上确界 ω。任何有限个箭头都仍是有效记号；箭头记号并没有数学上的耗尽点。",
+    what: "10↑^k 3 表示 10 和 3 之间有 k 个上箭头。每个有限的 k 都给出一个有限数。",
+    mutation: "完成后跳到 ω。它大于每一个自然数，代表整个自然数列的顺序。",
     nextNotation: "ω",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -349,8 +341,8 @@ const RUNGS: Rung[] = [
     glyph: "ω+",
     phase: "ordinal",
     unit: "后继步",
-    what: "ω 之后的第一件事:一步一步往后数。ω+1、ω+2、ω+3…… 每加一步都比上一步更大,却永远回不到有限。",
-    mutation: "把 ω 加了 ω 次 —— 尾项被吸收,得到 ω·2。加法在这里升级成乘法。",
+    what: "ω 之后是 ω + 1、ω + 2、ω + 3…… 注意 1 + ω = ω，加法次序会影响结果。",
+    mutation: "ω + n 在 n 趋向 ω 时的上确界是 ω + ω，也就是 ω·2。",
     nextNotation: "ω·n",
     threshold: 0,
     rate: DRIVER_RATE,
@@ -428,9 +420,9 @@ const RUNGS: Rung[] = [
     glyph: "Fⁿ(ε₀)",
     phase: "ordinal",
     unit: "迭代步",
-    what: "进度 n 取 Γ₀ 基本序列 Fⁿ(ε₀),其中 F(α)=φ_α(0)。其上确界是 Γ₀；有限进度本身仍严格低于 Γ₀。",
+    what: "从 ε₀ 开始，每一步用 F(α) = φ_α(0) 更新当前值。Fⁿ 表示重复做 n 次。",
     mutation:
-      "Fⁿ(ε₀) 是趋于 Γ₀ 的基本序列。游戏以有限步数触发 Γ₀ 检查点；这次跳转是玩法抽象，数学上的上确界仍需 n→ω。",
+      "这列序数的上确界是 Γ₀。游戏在第 40 步切换纪元，每个有限项都小于 Γ₀。",
     nextNotation: "Γ₀",
     threshold: 40,
     fixedThreshold: 40,
