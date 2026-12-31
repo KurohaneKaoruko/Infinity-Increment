@@ -18,7 +18,7 @@
 - 商店底部折叠的**组合试算**与「一键增产」使用同一策略。默认预算为余额的 50%，单台回本上限 10 分钟。每次挑选预算内回本最快的一台，再重新计算相邻档加成。这是贪心策略，不保证全局最优。组合试算锁定预览清单，确认购买才会扣款，预算或存量不符时需重新试算。
 - **阶梯**可预览 13 级运算，拖动滑块查看记号的变化。**图鉴**可查找数学词条，「序数试算」能同时展示两种顺序的加法或乘法。例如 2·ω = ω，而 ω·2 > ω。试算不会消耗算力或改变主线。
 
-支持全屏的浏览器可按 F 切换全屏，按 Esc 退出。输入框和弹窗内不会触发游戏快捷键。
+按 Z 可以切换专注挂机视图，查看当前记号、产出和突破倒计时。专注视图沿用当前自动部署设置。设置里可以放大文字、减少动态效果、立即保存和查看第三方许可。支持全屏的浏览器和 Windows 版可按 F 切换全屏，按 Esc 退出。输入框和弹窗内不会触发游戏快捷键。
 
 ## 可选奖励小游戏
 
@@ -39,6 +39,8 @@
 - 浏览器每 15 秒自动保存一次，切到后台和关键进度变化时也会保存。存档保存在当前浏览器的本地存储中。用「导出」复制存档码可以跨设备转移进度。导入成功会替换当前进度，并从导入时重新计时。导入无效代码会保留原进度。
 - 如果主档损坏，游戏会尝试恢复上一份可用备份。若浏览器禁止存储或空间不足，界面会提示临时游玩。此时请在关闭或刷新前导出存档码。
 - 旧版 v3 存档可直接读取。没有推演记录的旧档从当前章节开始，已开放的早期章节可以随时补做。
+- Windows 版还会写入 `%APPDATA%\app.infinity.terminal\saves\save.json` 和滚动备份 `save.backup.json`。启动时读取文件和应用缓存中较新的有效存档，退出前等待写入完成。写入失败会在界面提示，两处都不能保存时，退出前可复制存档码。
+- Toy 版使用独立的本地存档，未接入平台云存档，也不提供存档码输入和导出。清除 B 站站点数据、更换浏览器或设备可能丢失进度。
 - 离线算力和主线进度都最多结算 **24 小时**。算力按各阶段产出的 **50%** 结算，已有机器按正常速度推进。自动部署和已开启的自动采购按当时的余额和原价购买机器。回到游戏时摘要列出收入、开销、突破和跨纪元次数，无需点击领取。
 - 页面在前台时，短暂卡顿会按实际经过的时间补算。切到后台或计时器停顿满 15 秒时，按离线规则结算。返回后台标签页时，如果同一浏览器的其他页面保存了更新的进度，会先接续新存档，再补算剩余时间。
 - 手动模式会在纪元之墙等待确认运行策略，期间仍累积算力。策略设置可预览产出、等钱时间和当前梯级耗时。稳态计划将产出和手动算力乘以 5，系数阈值翻倍。速推计划将产出和手动算力乘以 2，系数阈值减半。
@@ -46,10 +48,10 @@
 ## 开发
 
 ```bash
-npm install
+npm ci
 npm run dev      # 开发服务器
 npm test         # vitest(含 fast-check 性质测试)
-npx tsc --noEmit # 检查类型
+npm run typecheck
 npm run build    # 产出单 HTML(dist/index.html),双击即玩
 ```
 
@@ -153,17 +155,44 @@ Git 连接模式不用复制,Cloudflare 直接从仓库根读 `functions/`。Pag
 Node 服务器逐条一致。KV 免费额度 1k 写/天、10 万读/天,荣誉制场景足够,真超了
 再换 D1。
 
-## 打包:桌面端与移动端
+## B 站 Toy 与 Windows 发行
 
-游戏是单文件 Web 构建(dist/index.html),桌面与移动壳只是托管它的原生容器,
-不需要任何平台 API——存档走 WebView 自带 localStorage(见 `src/ui/platform.ts`)。
+三种目标分别构建，不会互相覆盖产物。
 
-**桌面端(Tauri v2)** —— 源码在 `src-tauri/`,已就绪但尚未构建:
+| 目标 | 命令 | 产物 |
+| --- | --- | --- |
+| 网页与 PWA | `npm run build` | `dist/`，入口可直接双击 |
+| B 站 Toy | `npm run build:toy` | `release/infinity-toy.zip` |
+| Windows x64 | `npm run build:steam` | `release/steam/windows/` |
+
+Toy 使用相对入口和内嵌资源，ZIP 根目录只有 `index.html`。这一路径不注册 PWA、不探测排行榜、没有外部请求。自由文本输入在 Toy 中关闭，保留挂机、商店、图鉴选择、序数试算和奖励小游戏。需要 Python 3 打包，`npm run check:toy` 校验入口大小、资源引用和包内容。
+
+Windows 版使用 Tauri 2，`infinity.exe`、构建需要的 `WebView2Loader.dll` 和 `THIRD-PARTY-NOTICES.txt` 一起放入 depot。文件 SHA-256 清单位于 `release/steam/windows-manifest.json`。构建需要 Rust 1.89 或更新版本以及 Windows C/C++ 工具链，运行需要 Microsoft Edge WebView2 Runtime。此命令生成可运行目录，不上传 Steam，也不生成安装器。当前只有 Windows x64 已进行原生验证。
+
+```powershell
+npm run build:steam
+npm run check:steam
+# 本机没有 MSVC linker 时，使用已经安装的 GNU 工具链
+$env:RUSTUP_TOOLCHAIN="stable-x86_64-pc-windows-gnu"
+npm run build:steam
+```
+
+`npm run desktop:dev` 启动原生开发窗口。`npm run desktop:build` 通过 Tauri CLI 构建当前系统的安装包，需要该系统对应的打包工具。
+
+原创投稿素材和 Steam 商店素材可以复现生成。浏览器测试和素材生成使用已锁定版本的 Playwright。
 
 ```bash
-npm run desktop:dev     # 装 @tauri-apps/cli 后启动(需 Rust 工具链)
-npm run desktop:build   # 产出 Windows / macOS / Linux 安装包
+npx playwright install chromium --only-shell
+npm run art
+npm run art:check
+npm run test:toy
+npm run test:steam         # Windows，先完成 build:steam
+npm run screenshots:steam  # 另采集 Windows 版 1920×1080 实机截图
 ```
+
+B 站封面在 `release/toy-media/poster.jpg`，图标在 `release/toy-media/icon.png`。两者单独上传，不放进投稿 ZIP。Steam 素材在 `release/steam/store/`、`library/`、`icons/` 和 `screenshots/`。详细步骤与平台尚需配置的事项见 [发行说明](docs/RELEASING.md)，中文商店文案见 [商店页面草稿](docs/STORE.zh-CN.md)。
+
+## 移动端与 PWA
 
 **移动端(Capacitor)** —— `capacitor.config.ts` 指向 `dist`;原生图标/启动图
 素材在 `resources/`,先合成为各平台资源:

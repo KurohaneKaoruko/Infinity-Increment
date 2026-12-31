@@ -17,6 +17,10 @@ import PracticePanel from "./PracticePanel";
 import OperationsPanel, { LadderStrip } from "./OperationsPanel";
 import GameDialogs from "./GameDialogs";
 import Icon, { type IconName } from "./Icon";
+import { isDesktop, isToy, isWeb } from "./target";
+import { diskProblem } from "./desktop";
+import { focused, settings, setSettings, toggleFocus } from "./display";
+import FocusPanel from "./FocusPanel";
 
 type Tab = "ops" | "practice" | "shop" | "ladder" | "board" | "codex";
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -25,7 +29,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "ladder", label: "阶梯", icon: "ladder" },
   { id: "codex", label: "图鉴", icon: "book" },
   { id: "practice", label: "小游戏", icon: "puzzle" },
-  { id: "board", label: "排行榜", icon: "board" },
+  ...(isWeb ? [{ id: "board", label: "排行榜", icon: "board" } as const] : []),
 ];
 
 export default function App() {
@@ -39,8 +43,8 @@ export default function App() {
   const reading = () => climbing() ? climbText() : formatOrd(state().alpha);
   const live = () => isAdvancing(state());
   return (
-    <div class="crt">
-      <Show when={!!(axiomPrompt() || saveDialog())}><GameDialogs /></Show>
+    <div class="crt" classList={{ "focus-view": focused() }}>
+      <Show when={!!(axiomPrompt() || saveDialog() || settings())}><GameDialogs /></Show>
       <header>
         <div class="header-top">
           <div class="brand">
@@ -50,19 +54,30 @@ export default function App() {
             <span class="title">INFINITY<span>://terminal</span></span>
           </div>
           <div class="tools">
-            <button onClick={() => openSaveDialog("export")} aria-label="导出存档码"><Icon name="save" />导出</button>
-            <button onClick={() => openSaveDialog("import")} aria-label="导入存档码">导入</button>
+            {!isToy && <Show when={!focused()}>
+              <button class="export-save" onClick={() => openSaveDialog("export")} aria-label="导出存档码"><Icon name="save" />导出</button>
+              <button onClick={() => openSaveDialog("import")} aria-label="导入存档码">导入</button>
+            </Show>}
+            <button class="focus-toggle" onClick={toggleFocus} aria-pressed={focused()}
+              aria-label={focused() ? "退出专注" : "专注挂机"} title="专注挂机 (Z)">
+              <Icon name="focus" /><span>{focused() ? "退出专注" : "专注"}</span>
+            </button>
             <button class="theme-toggle" onClick={toggleTheme} aria-label={theme() === "dark" ? "切换到亮色" : "切换到暗色"}>
               <Icon name={theme() === "dark" ? "sun" : "moon"} /><span>{theme() === "dark" ? "亮色" : "暗色"}</span>
             </button>
+            <button class="settings-toggle" onClick={() => setSettings(true)} aria-label="设置" title="设置">
+              <Icon name="settings" /><span>设置</span>
+            </button>
           </div>
         </div>
-        <Show when={temporarySession()}>
+        <Show when={temporarySession() || (isDesktop && diskProblem())}>
           <div class="storage-warning" role="alert">
-            <span>本地存储不可用，当前进度仅在本页保留。关闭或刷新前请导出存档。</span>
-            <button onClick={() => openSaveDialog("export")}>立即导出</button>
+            <span>{temporarySession() ? <>本地存储不可用，当前进度仅在本页保留。{!isToy && "关闭或刷新前请导出存档。"}</>
+              : "存档文件暂不可用，进度仅保存在应用缓存中。请导出备份。"}</span>
+            {!isToy && <button onClick={() => openSaveDialog("export")}>立即导出</button>}
           </div>
         </Show>
+        <Show when={!focused()}>
         <div class="status-line panel">
           <div class="reading">
             <div class="dim"><span class="live-dot" classList={{ paused: !live() }} />
@@ -94,6 +109,7 @@ export default function App() {
             </Show>
           )}</For>
         </nav>
+        </Show>
       </header>
       <main>
         <Show when={offline()}>{r => <section class="panel offline-report" aria-label="离线结算">
@@ -103,6 +119,7 @@ export default function App() {
           </div>
           <button class="text-link" aria-label="收起离线结算" onClick={dismissOffline}><Icon name="close" /></button>
         </section>}</Show>
+        <Show when={!focused()} fallback={<FocusPanel deploy={() => navigate("ops")} />}>
         <Show when={tab() === "ops"}><OperationsPanel ladder={() => navigate("ladder")} shop={() => navigate("shop")} /></Show>
         <Show when={tab() === "practice"}><PracticePanel back={() => navigate("ops")} relay={relayMode()} setRelay={setRelayMode} /></Show>
         <Show when={tab() === "shop"}><ShopPanel /></Show>
@@ -118,10 +135,11 @@ export default function App() {
             </section>
           </div>
         </Show>
-        <Show when={tab() === "board"}><BoardPanel /></Show>
+        {isWeb && <Show when={tab() === "board"}><BoardPanel /></Show>}
         <Show when={tab() === "codex"}><CodexPanel /></Show>
+        </Show>
       </main>
-      <Show when={tab() !== "practice" && tab() !== "shop" && tab() !== "ops" && notice()}>
+      <Show when={!focused() && tab() !== "practice" && tab() !== "shop" && tab() !== "ops" && notice()}>
         <div class="notice" role="status">{notice()}</div>
       </Show>
     </div>
@@ -255,13 +273,13 @@ function CodexPanel() {
     <div class="codexpanel">
       <aside class="panel codex-index">
         <div class="panel-title">数学图鉴 <span>{CODEX.length} 个词条</span></div>
-        <input type="search" aria-label="搜索图鉴" placeholder="查找名称或符号，如 Γ₀" value={query()}
+        {!isToy && <input type="search" aria-label="搜索图鉴" placeholder="查找名称或符号，如 Γ₀" value={query()}
           onInput={e => setQuery(e.currentTarget.value)}
           onKeyDown={e => {
             if (e.isComposing) return;
             if (e.key === "Enter" && matches().length) setEntry(matches()[0]!);
             if (e.key === "Escape") setQuery("");
-          }} />
+          }} />}
         <div class="codex-list">
           <For each={matches()} fallback={<p class="dim" role="status">没有匹配的词条。试试「序数」或「ω」。</p>}>
             {c => <button class="codex-term" aria-pressed={entry() === c} onClick={() => setEntry(c)}>{c.title}</button>}

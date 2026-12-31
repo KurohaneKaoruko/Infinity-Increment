@@ -1,5 +1,7 @@
 /** A small set of line icons, kept inline for the offline build. */
 const paths = {
+  focus: "M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z",
+  settings: "M3 6h5m4 0h9M3 12h11m4 0h3M3 18h4m4 0h10M8 4h4v4H8ZM14 10h4v4h-4ZM7 16h4v4H7Z",
   sun: "M20 12h2M2 12h2M12 2v2m0 16v2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0a5 5 0 1 1 10 0",
   moon: "M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z",
   terminal: "m4 6 6 6-6 6m9 0h7",

@@ -4,6 +4,7 @@ import { bn } from "../core/bignum";
 import { eraAt } from "../core/game/eras";
 import { initialState, toSave, type GameState } from "../core/game/state";
 import { encodeSave } from "../core/save/codec";
+import { formatOrd } from "../core/ordinal/format";
 import App from "./App";
 import { confirmImport, saveCode, state } from "./gamestore";
 
@@ -95,5 +96,52 @@ describe("compact play interactions", () => {
     button("运行策略").click();
     button("恢复默认策略").click();
     expect(state().policy).toBeNull();
+  });
+
+  it("keeps the same run and closes focus mode back to the previous tab", () => {
+    load({ drivers: 2, rungProgress: 123 });
+    button("商店").click();
+    const start = state();
+    host.querySelector<HTMLButtonElement>(".focus-toggle")!.click();
+    expect(host.querySelector(".focus-panel h1")?.textContent).toBe("123");
+    expect(host.querySelector(".focus-income")?.textContent).toContain("/s");
+    expect(state()).toBe(start);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(host.querySelector(".tab.active")?.textContent).toContain("商店");
+  });
+
+  it("shows real coefficients across eras and returns a stalled run to the deployment controls", () => {
+    const era = eraAt(1);
+    load({ phase: "era", era: 1, alpha: [era.gens[2]!.increment([], 42)],
+      eraGens: era.gens.map(() => 0), autoDeploy: false });
+    button("商店").click();
+    host.querySelector<HTMLButtonElement>(".focus-toggle")!.click();
+    const reading = () => host.querySelector(".focus-panel h1")?.textContent;
+    expect(reading()).toBe(formatOrd(state().alpha));
+    const next = eraAt(2);
+    confirmImport(encodeSave(toSave({ ...state(), era: 2, alpha: [next.gens[1]!.increment([], 17)],
+      eraGens: next.gens.map(() => 0) }, Date.now())));
+    expect(reading()).toBe(formatOrd(state().alpha));
+    button("返回运算页").click();
+    expect(host.querySelector(".era-purchase")).not.toBeNull();
+    expect(host.querySelector(".focus-panel")).toBeNull();
+  });
+
+  it("saves settings locally and suppresses gameplay shortcuts while a modal is open", () => {
+    load({ rung: 4, drivers: 5 });
+    button("小游戏").click();
+    button("设置").click();
+    button("减少动态效果").click();
+    button("放大文字").click();
+    expect(localStorage.getItem("infinity.reduced")).toBe("1");
+    expect(document.documentElement.classList.contains("large-text")).toBe(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "1" }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "z" }));
+    expect(state().practice.moves).toHaveLength(0);
+    expect(host.querySelector(".focus-panel")).toBeNull();
+    button("立即保存").click();
+    expect(JSON.parse(localStorage.getItem("infinity.save")!).rung).toBe(4);
+    host.querySelector<HTMLButtonElement>("[aria-label=关闭设置]")!.click();
+    expect(host.querySelector("dialog")).toBeNull();
   });
 });

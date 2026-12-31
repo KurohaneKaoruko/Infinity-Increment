@@ -4,10 +4,10 @@
   "version": "0.1.0",
   "identifier": "app.infinity.terminal",
   "build": {
-    "frontendDist": "../dist",
+    "frontendDist": "../release/desktop",
     "devUrl": "http://localhost:5173",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "npm run dev -- --mode desktop --strictPort",
+    "beforeBuildCommand": "npm run build:desktop"
   },
   "app": {
     "windows": [
@@ -22,17 +22,18 @@
         "center": true,
         "theme": "Dark",
         "dragDropEnabled": false,
-        "devtools": true
+        "devtools": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'",
+      "devCsp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:5173"
     },
-    "withGlobalTauri": false
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
-    "targets": ["all"],
+    "targets": "all",
     "category": "Game",
     "publisher": "INFINITY terminal",
     "copyright": "",

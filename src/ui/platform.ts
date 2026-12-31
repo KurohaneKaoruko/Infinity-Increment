@@ -2,12 +2,16 @@
  * storage. Everything in src/core stays platform-free. */
 import type { PlatformStorage } from "../core/platform/types";
 import { MemoryStorage } from "../core/platform/memory";
+import { isToy } from "./target";
 
 export class LocalStorage implements PlatformStorage {
   private readonly memory = new MemoryStorage();
   private temporary = false;
 
-  constructor(private readonly onUnavailable?: () => void) {}
+  constructor(
+    private readonly onUnavailable?: () => void,
+    private readonly prefix = isToy ? "infinity-increment.toy." : "",
+  ) {}
 
   // Once access fails, keep this session isolated. Otherwise an older save on
   // disk could replace newer, unsaved progress or vice versa on the next tick.
@@ -19,7 +23,7 @@ export class LocalStorage implements PlatformStorage {
   load(key: string): string | null {
     if (this.temporary) return this.memory.load(key);
     try {
-      const value = window.localStorage.getItem(key);
+      const value = window.localStorage.getItem(this.prefix + key);
       if (value !== null) this.memory.save(key, value);
       return value;
     } catch {
@@ -32,7 +36,7 @@ export class LocalStorage implements PlatformStorage {
     this.memory.save(key, value);
     if (this.temporary) return;
     try {
-      window.localStorage.setItem(key, value);
+      window.localStorage.setItem(this.prefix + key, value);
     } catch {
       this.useMemory();
     }
@@ -42,7 +46,7 @@ export class LocalStorage implements PlatformStorage {
     this.memory.remove(key);
     if (this.temporary) return;
     try {
-      window.localStorage.removeItem(key);
+      window.localStorage.removeItem(this.prefix + key);
     } catch {
       this.useMemory();
     }

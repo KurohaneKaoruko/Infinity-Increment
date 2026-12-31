@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { catchUp } from "../core/game/offline";
 import { tick } from "../core/game/engine";
 import { toSave } from "../core/game/state";
-import { bootGame, dismissOffline, offline, state } from "./gamestore";
+import { bootGame, dismissOffline, offline, saveNow, state } from "./gamestore";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -38,6 +38,7 @@ it("settles delayed ticks, background tabs, cached pages and sleep exactly once"
   vi.advanceTimersByTime(16000);
   window.dispatchEvent(new Event("pagehide"));
   vi.advanceTimersByTime(284000);
+  saveNow(); // The same callback runs on native close while minimized.
   expect(state()).toBe(parked);
   expect(localStorage.getItem("infinity.save")).toBe(saved);
   show();

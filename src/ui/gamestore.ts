@@ -46,6 +46,9 @@ import { SaveManager } from "../core/save/manager";
 import { encodeSave, decodeSave } from "../core/save/codec";
 import { catchUp, type GameOfflineReport } from "../core/game/offline";
 import { LocalStorage } from "./platform";
+import { isDesktop, isWeb } from "./target";
+import { diskProblem, diskSavedAt, mirrorSave, restoreDesktop, saveBeforeClose } from "./desktop";
+import { focused, fullscreen, initDisplay, setSettings, settings } from "./display";
 import {
   deviceId,
   fetchBoard,
@@ -61,8 +64,9 @@ import { PULSE_MONEY_SECONDS, PULSE_PROGRESS_SECONDS, TICK_MS, TICKS_PER_SECOND 
 import { formatOrd } from "../core/ordinal/format";
 
 const [state, setState] = createSignal<GameState>(initialState(Date.now()));
-const [temporarySession, setTemporarySession] = createSignal(false);
-const storage = new LocalStorage(() => setTemporarySession(true));
+const [memoryOnly, setMemoryOnly] = createSignal(false);
+const temporarySession = () => memoryOnly() && (!isDesktop || diskProblem());
+const storage = new LocalStorage(() => setMemoryOnly(true));
 // A preference write can fail before the main save has even been read.
 const preferences = new LocalStorage();
 const [notice, showNotice] = createSignal<string | null>(null);
@@ -74,11 +78,13 @@ function setNotice(message: string): void {
 }
 const [offline, setOffline] = createSignal<GameOfflineReport | null>(null);
 const [axiomSettings, setAxiomSettings] = createSignal(false);
-const axiomPrompt = () => (state().pendingAxiom || axiomSettings()) && !saveDialog();
+const axiomPrompt = () => (state().pendingAxiom || axiomSettings()) && !saveDialog() && !settings();
 export const speedBonus = () => state().practice.solved.length * SPEED_BONUS_PERCENT;
 const [saveDialog, setSaveDialog] = createSignal<"export" | "import" | null>(null);
 const [saveCode, setSaveCode] = createSignal("");
 const [saveFeedback, setSaveFeedback] = createSignal("");
+const [quitUnsaved, setQuitUnsaved] = createSignal<(() => void) | null>(null);
+export { quitUnsaved };
 const [theme, setTheme] = createSignal<"dark" | "light">(
   preferences.load("infinity.theme") === "light" ? "light" : "dark",
 );
@@ -125,6 +131,8 @@ export const machineAffordable = () => canBuyDriver(state());
 export const incomeParts = () => moneyBreakdown(state());
 
 let manager: SaveManager | null = null;
+const [localSavedAt, setLocalSavedAt] = createSignal<number | null>(null);
+export const savedAt = () => isDesktop && memoryOnly() ? diskSavedAt() : localSavedAt();
 let booted = false;
 
 function mgr(): SaveManager {
@@ -159,8 +167,16 @@ function advance(next: GameState): void {
 
 function saveGame(now = Date.now()): void {
   const s = state();
-  mgr().save(toSave(s, Math.max(now, s.lastSeen)));
+  const data = toSave(s, Math.max(now, s.lastSeen));
+  mgr().save(data);
+  if (isDesktop) mirrorSave(data);
+  if (!memoryOnly()) setLocalSavedAt(now);
 }
+
+// A minimized window has already been saved by suspend(). Do not stamp a
+// later time on that same balance when the user quits from the taskbar.
+export function saveNow(): void { saveCurrent(); }
+let saveCurrent = () => saveGame();
 
 function resumeGame(s: GameState, now = Date.now()): void {
   const result = catchUp(s, now);
@@ -208,12 +224,12 @@ function installPlayTools(): void {
       const q = sequenceQuestion(s.relay.round);
       const surface = document.querySelector(".modal") ?? document;
       return JSON.stringify({
-        page: document.querySelector(".tab.active")?.textContent,
-        modal: axiomPrompt() ? "axiom" : saveDialog(),
+        page: focused() ? "专注挂机" : document.querySelector(".tab.active")?.textContent,
+        modal: settings() ? "settings" : axiomPrompt() ? "axiom" : saveDialog(),
         offline: offline() && offlineSummary(offline()!),
         phase: s.phase, era: s.era, rung: s.rung, value: climbing() ? climbText() : formatOrd(s.alpha),
         money: s.money.toString(), perSecond: moneyRate(s).toString(), click: s.clickLevel,
-        temporarySession: temporarySession(), theme: theme(), fullscreen: !!document.fullscreenElement,
+        temporarySession: temporarySession(), theme: theme(), fullscreen: fullscreen(), focused: focused(),
         preview: document.querySelector(".rung-preview output")?.textContent,
         eraPreview: document.querySelector(".era-inspection")?.textContent,
         axiomPreview: Array.from(document.querySelectorAll(".axiom-card"), el => el.textContent),
@@ -307,11 +323,12 @@ function startGameClock(): void {
     }
   };
   setInterval(update, TICK_MS);
-  setInterval(() => {
+  saveCurrent = () => {
     if (hiddenAt !== null) return;
     update();
     saveGame();
-  }, savePeriod);
+  };
+  setInterval(saveCurrent, savePeriod);
   window.addEventListener("pagehide", suspend);
   window.addEventListener("pageshow", resume);
   window.addEventListener("focus", resume);
@@ -328,23 +345,29 @@ export function bootGame(): void {
   booted = true;
   applyTheme(theme());
 
-  const loaded = mgr().load();
-  if (loaded) {
-    resumeGame(restoreLocalSave(loaded));
-    if (mgr().loadedBackup) setNotice("主存档不可用，已恢复上一次备份。");
-  } else setState(initialState(Date.now()));
+  const local = mgr().load();
+  const loaded = isDesktop ? restoreDesktop(local, mgr().loadedBackup)
+    : { data: local, backup: mgr().loadedBackup };
+  if (loaded.data) {
+    setLocalSavedAt(loaded.data.lastSeen);
+    resumeGame(restoreLocalSave(loaded.data));
+    if (isDesktop) saveGame();
+    if (loaded.backup) setNotice("主存档不可用，已恢复上一次备份。");
+  } else {
+    setState(initialState(Date.now()));
+    saveGame(); // Persist the first few seconds even when the host discards the tab.
+  }
 
   if (import.meta.env.DEV && !import.meta.env.TEST) installPlayTools();
   startGameClock();
-  document.addEventListener("keydown", event => {
-    if (!document.fullscreenEnabled || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
-        document.querySelector(".modal") || event.key.toLowerCase() !== "f") return;
-    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
-    event.preventDefault();
-    const request = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-    void request.catch(() => setNotice("浏览器未允许切换全屏。"));
-  });
-  void probeLeaderboard();
+  initDisplay(setNotice);
+  if (isDesktop) void saveBeforeClose(saveNow, () => !temporarySession(), quit => {
+    setSettings(false);
+    openSaveDialog("export");
+    setQuitUnsaved(() => quit);
+  }, () => setNotice("关闭窗口失败，请重新尝试。")).catch(() =>
+    setNotice("退出前请在设置里手动保存。"));
+  if (isWeb) void probeLeaderboard();
 }
 
 /* ------------------------------------------------------------------ */
@@ -576,6 +599,7 @@ export function editSaveCode(code: string): void {
 
 export function closeSaveDialog(): void {
   setSaveDialog(null);
+  setQuitUnsaved(null);
   setSaveCode("");
 }
 

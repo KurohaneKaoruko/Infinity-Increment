@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "INFINITY // terminal — a terminal-style ordinal incremental game"
 authors = ["INFINITY terminal"]
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.89"
 
 [lib]
 name = "infinity_lib"
@@ -12,6 +12,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
 tauri = { version = "2", features = [] }

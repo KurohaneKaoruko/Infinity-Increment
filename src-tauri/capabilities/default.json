@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for the game window. The game needs no filesystem, shell or network access — it is fully offline; core:default is everything the webview shell requires.",
+  "description": "The local game window can change fullscreen mode and finish saving before close. The webview has no general filesystem access.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-set-fullscreen", "core:window:allow-destroy"]
 }

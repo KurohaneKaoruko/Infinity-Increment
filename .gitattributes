@@ -1,0 +1,2 @@
+# Preserve whitespace supplied in the upstream Microsoft license.
+licenses/WebView2-1.0.3800.47-LICENSE.txt whitespace=-blank-at-eol
